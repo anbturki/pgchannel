@@ -3,7 +3,7 @@ package realtimews
 import (
 	"github.com/maypok86/otter/v2"
 
-	"github.com/anbturki/rowwire/internal/realtime"
+	"github.com/anbturki/pgchannel/internal/realtime"
 )
 
 // keptAnswer is one key's send: the body it was for, and whether it was accepted yet.

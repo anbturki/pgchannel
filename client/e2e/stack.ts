@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "../..");
-const PORT = process.env.ROWWIRE_E2E_PORT ?? "3948";
-const IMAGE = "rowwire:local";
+const PORT = process.env.PGCHANNEL_E2E_PORT ?? "3948";
+const IMAGE = "pgchannel:local";
 
 async function run(command: readonly string[], input = ""): Promise<string> {
   const child = Bun.spawn([...command], {
@@ -13,7 +13,7 @@ async function run(command: readonly string[], input = ""): Promise<string> {
     stdin: new Blob([input]),
     stdout: "pipe",
     stderr: "pipe",
-    env: { ...process.env, ROWWIRE_PORT: PORT },
+    env: { ...process.env, PGCHANNEL_PORT: PORT },
   });
   const [out, err, code] = await Promise.all([
     new Response(child.stdout).text(),
@@ -37,7 +37,7 @@ export interface Stack {
 
 /** Builds the image and starts the quickstart's own compose file under its own project name, port and volume. */
 export async function startStack(): Promise<Stack> {
-  const folder = await mkdtemp(join(tmpdir(), "rowwire-e2e-"));
+  const folder = await mkdtemp(join(tmpdir(), "pgchannel-e2e-"));
   const envFile = join(folder, ".env");
   await run(["docker", "build", "-q", "-t", IMAGE, "."]);
   const generated = await run(["docker", "run", "--rm", IMAGE, "keys"]);
@@ -56,7 +56,7 @@ export async function startStack(): Promise<Stack> {
     if (value === undefined) throw new Error(`keys did not print ${name}`);
     return value;
   };
-  const project = `rowwire-e2e-${randomUUID().slice(0, 8)}`;
+  const project = `pgchannel-e2e-${randomUUID().slice(0, 8)}`;
   const compose = ["docker", "compose", "-p", project, "--env-file", envFile];
   const psql = ["psql", "-qAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres"];
   const stop = async () => {
@@ -64,7 +64,7 @@ export async function startStack(): Promise<Stack> {
     await rm(folder, { recursive: true });
   };
   try {
-    await run([...compose, "up", "-d", "--wait", "rowwire"]);
+    await run([...compose, "up", "-d", "--wait", "pgchannel"]);
   } catch (error) {
     const logs = await run([...compose, "logs", "--no-color"]);
     await stop();
@@ -72,14 +72,14 @@ export async function startStack(): Promise<Stack> {
   }
   return {
     url: `http://127.0.0.1:${PORT}`,
-    publishableKey: valueOf("ROWWIRE_PUBLISHABLE_KEYS"),
-    secretKey: valueOf("ROWWIRE_SECRET_KEYS"),
-    jwtSecret: valueOf("ROWWIRE_JWT_SECRET"),
+    publishableKey: valueOf("PGCHANNEL_PUBLISHABLE_KEYS"),
+    secretKey: valueOf("PGCHANNEL_SECRET_KEYS"),
+    jwtSecret: valueOf("PGCHANNEL_JWT_SECRET"),
     sql: (statements) =>
       run([...compose, "exec", "-T", "postgres", ...psql, "app"], statements),
     restart: async () => {
-      await run([...compose, "restart", "rowwire"]);
-      await run([...compose, "up", "-d", "--wait", "rowwire"]);
+      await run([...compose, "restart", "pgchannel"]);
+      await run([...compose, "up", "-d", "--wait", "pgchannel"]);
     },
     stop,
   };

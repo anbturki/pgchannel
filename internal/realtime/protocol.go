@@ -19,7 +19,7 @@ const (
 	ConnectionTopic  = "phoenix"
 	// Subprotocol is the one WebSocket subprotocol the server selects. A browser offers its
 	// API key beside it, as APIKeySubprotocolPrefix followed by the key.
-	Subprotocol             = "rowwire.v1"
+	Subprotocol             = "pgchannel.v1"
 	APIKeySubprotocolPrefix = "apikey."
 
 	refMaxLength        = 64
@@ -33,10 +33,10 @@ const (
 // Publication is the Postgres publication whose tables' changes are served, and SlotPrefix
 // starts the replication slot's name.
 const (
-	Publication = "rowwire"
-	SlotPrefix  = "rowwire_"
+	Publication = "pgchannel"
+	SlotPrefix  = "pgchannel_"
 	// SendMessagePrefix marks the logical decoding messages realtime.send() writes.
-	SendMessagePrefix = "rowwire.v1"
+	SendMessagePrefix = "pgchannel.v1"
 )
 
 // TopicNamePattern is what a channel's name may hold; realtime.send() checks it too.

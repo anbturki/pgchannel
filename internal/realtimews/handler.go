@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/anbturki/rowwire/internal/auth"
-	"github.com/anbturki/rowwire/internal/problem"
-	"github.com/anbturki/rowwire/internal/realtime"
+	"github.com/anbturki/pgchannel/internal/auth"
+	"github.com/anbturki/pgchannel/internal/problem"
+	"github.com/anbturki/pgchannel/internal/realtime"
 )
 
 const (

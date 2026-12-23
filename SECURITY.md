@@ -8,6 +8,6 @@ Before you put the server on the internet:
 
 - put a TLS proxy in front of it, and limit connections per address there: a publishable key is public, and the server itself has no limit per address
 - turn on row level security for every published table
-- leave `ROWWIRE_ALLOW_PUBLIC_CHANNELS` off unless every channel may be open
-- name your origins in `ROWWIRE_ALLOWED_ORIGINS`, not `*`
+- leave `PGCHANNEL_ALLOW_PUBLIC_CHANNELS` off unless every channel may be open
+- name your origins in `PGCHANNEL_ALLOWED_ORIGINS`, not `*`
 - keep the secret key and the replication login on servers only: that login can read every change of the whole Postgres server

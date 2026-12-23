@@ -1,12 +1,12 @@
 do $setup$
 begin
-  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('rowwire setup', 0));
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('pgchannel setup', 0));
   if pg_catalog.current_setting('wal_level') <> 'logical' then
     raise exception 'Postgres must run with wal_level = logical';
   end if;
   if exists (select from pg_catalog.pg_namespace n where n.nspname = 'realtime'
-      and pg_catalog.obj_description(n.oid, 'pg_namespace') is distinct from 'rowwire') then
-    raise exception 'the schema realtime exists and is not rowwire''s';
+      and pg_catalog.obj_description(n.oid, 'pg_namespace') is distinct from 'pgchannel') then
+    raise exception 'the schema realtime exists and is not pgchannel''s';
   end if;
   if not exists (select from pg_catalog.pg_roles where rolname = 'anon') then
     create role anon nologin noinherit;
@@ -21,16 +21,16 @@ begin
   -- A login of someone else's must not lose its password and privileges to this setup.
   if exists (select from pg_catalog.pg_roles r where r.rolname in ({{login_text}}, {{feed_text}})
       and (r.rolsuper or r.rolbypassrls
-        or pg_catalog.shobj_description(r.oid, 'pg_authid') is distinct from 'rowwire')) then
-    raise exception 'a login in the URLs already exists and is not rowwire''s; choose two new names';
+        or pg_catalog.shobj_description(r.oid, 'pg_authid') is distinct from 'pgchannel')) then
+    raise exception 'a login in the URLs already exists and is not pgchannel''s; choose two new names';
   end if;
   if not exists (select from pg_catalog.pg_roles where rolname = {{login_text}}) then
     create role {{login}};
-    comment on role {{login}} is 'rowwire';
+    comment on role {{login}} is 'pgchannel';
   end if;
   if not exists (select from pg_catalog.pg_roles where rolname = {{feed_text}}) then
     create role {{feed}};
-    comment on role {{feed}} is 'rowwire';
+    comment on role {{feed}} is 'pgchannel';
   end if;
 end
 $setup$;
@@ -43,7 +43,7 @@ grant anon, authenticated to {{login}};
 grant connect on database {{database}} to {{login}}, {{feed}};
 
 create schema if not exists realtime;
-comment on schema realtime is 'rowwire';
+comment on schema realtime is 'pgchannel';
 grant usage on schema realtime to public;
 
 -- Never holds a committed row: a private join writes probe rows, reads and writes them as the

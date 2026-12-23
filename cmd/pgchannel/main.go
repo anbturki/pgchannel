@@ -1,4 +1,4 @@
-// Command rowwire serves channels, broadcast, presence and Postgres changes over WebSocket.
+// Command pgchannel serves channels, broadcast, presence and Postgres changes over WebSocket.
 package main
 
 import (
@@ -12,12 +12,12 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/anbturki/rowwire/internal/auth"
-	"github.com/anbturki/rowwire/internal/config"
-	"github.com/anbturki/rowwire/internal/setup"
+	"github.com/anbturki/pgchannel/internal/auth"
+	"github.com/anbturki/pgchannel/internal/config"
+	"github.com/anbturki/pgchannel/internal/setup"
 )
 
-const usage = `usage: rowwire <command>
+const usage = `usage: pgchannel <command>
 
   serve        run the server
   setup        install the schema, logins and publication in the database
@@ -42,7 +42,7 @@ func main() {
 		os.Exit(exitUsage)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "rowwire:", err)
+		fmt.Fprintln(os.Stderr, "pgchannel:", err)
 		os.Exit(1)
 	}
 }
@@ -92,9 +92,9 @@ func runSetup(ctx context.Context) error {
 		return err
 	}
 	for _, warning := range warnings {
-		fmt.Fprintln(os.Stderr, "rowwire: warning:", warning)
+		fmt.Fprintln(os.Stderr, "pgchannel: warning:", warning)
 	}
-	fmt.Println("rowwire: the database is ready")
+	fmt.Println("pgchannel: the database is ready")
 	return nil
 }
 

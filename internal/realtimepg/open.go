@@ -18,7 +18,7 @@ import (
 
 const (
 	// applicationName names the server's sessions in pg_stat_activity.
-	applicationName  = "rowwire"
+	applicationName  = "pgchannel"
 	connectTimeout   = 5 * time.Second
 	statementTimeout = 5 * time.Second
 	idleClose        = time.Minute

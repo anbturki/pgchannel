@@ -3,8 +3,8 @@
     "@types/bun": "1.3.5",
     "typescript": "5.9.3"
   },
-  "name": "@aliturki/rowwire",
-  "description": "TypeScript client for the rowwire realtime server: channels, broadcast, presence and Postgres changes.",
+  "name": "pgchannel",
+  "description": "TypeScript client for the pgchannel realtime server: channels, broadcast, presence and Postgres changes.",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -27,15 +27,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/anbturki/rowwire.git",
+    "url": "git+https://github.com/anbturki/pgchannel.git",
     "directory": "client"
   },
-  "homepage": "https://github.com/anbturki/rowwire",
+  "homepage": "https://github.com/anbturki/pgchannel",
   "version": "0.1.0-alpha.1",
   "engines": {
     "node": ">=22"
-  },
-  "publishConfig": {
-    "access": "public"
   }
 }

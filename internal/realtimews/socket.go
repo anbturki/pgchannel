@@ -10,8 +10,8 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
-	"github.com/anbturki/rowwire/internal/problem"
-	"github.com/anbturki/rowwire/internal/realtime"
+	"github.com/anbturki/pgchannel/internal/problem"
+	"github.com/anbturki/pgchannel/internal/realtime"
 )
 
 // socket is one accepted connection: a reader that hands each message to its session, and

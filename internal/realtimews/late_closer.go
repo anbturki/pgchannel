@@ -3,7 +3,7 @@ package realtimews
 import (
 	"sync"
 
-	"github.com/anbturki/rowwire/internal/realtime"
+	"github.com/anbturki/pgchannel/internal/realtime"
 )
 
 // lateCloser is what the hub holds for a socket admitted before its session exists: a

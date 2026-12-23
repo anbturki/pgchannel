@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgproto3"
 
-	"github.com/anbturki/rowwire/internal/realtime"
+	"github.com/anbturki/pgchannel/internal/realtime"
 )
 
 // SQLSTATEs the slot commands answer (PostgreSQL 18 Appendix A): a slot that does not

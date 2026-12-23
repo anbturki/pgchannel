@@ -14,13 +14,13 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/anbturki/rowwire/internal/auth"
-	"github.com/anbturki/rowwire/internal/realtime"
-	"github.com/anbturki/rowwire/internal/realtimepg"
+	"github.com/anbturki/pgchannel/internal/auth"
+	"github.com/anbturki/pgchannel/internal/realtime"
+	"github.com/anbturki/pgchannel/internal/realtimepg"
 )
 
 // Prefix starts every variable's name.
-const Prefix = "ROWWIRE_"
+const Prefix = "PGCHANNEL_"
 
 const (
 	defaultListen = ":8080"

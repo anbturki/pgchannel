@@ -8,12 +8,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/anbturki/rowwire/internal/auth"
-	"github.com/anbturki/rowwire/internal/config"
-	"github.com/anbturki/rowwire/internal/realtime"
-	"github.com/anbturki/rowwire/internal/realtimepg"
-	"github.com/anbturki/rowwire/internal/realtimerepl"
-	"github.com/anbturki/rowwire/internal/realtimews"
+	"github.com/anbturki/pgchannel/internal/auth"
+	"github.com/anbturki/pgchannel/internal/config"
+	"github.com/anbturki/pgchannel/internal/realtime"
+	"github.com/anbturki/pgchannel/internal/realtimepg"
+	"github.com/anbturki/pgchannel/internal/realtimerepl"
+	"github.com/anbturki/pgchannel/internal/realtimews"
 )
 
 const (

@@ -1,4 +1,4 @@
-module github.com/anbturki/rowwire
+module github.com/anbturki/pgchannel
 
 go 1.27.0
 

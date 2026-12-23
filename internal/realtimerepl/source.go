@@ -15,8 +15,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/anbturki/rowwire/internal/realtime"
-	"github.com/anbturki/rowwire/internal/realtimepg"
+	"github.com/anbturki/pgchannel/internal/realtime"
+	"github.com/anbturki/pgchannel/internal/realtimepg"
 )
 
 // replicationParameter puts a session in logical walsender mode, connected to its

@@ -11,8 +11,8 @@ create policy notes_readable on public.notes for select to anon, authenticated u
 do $$
 begin
   if not exists (select from pg_publication_tables
-      where pubname = 'rowwire' and schemaname = 'public' and tablename = 'notes') then
-    alter publication rowwire add table public.notes;
+      where pubname = 'pgchannel' and schemaname = 'public' and tablename = 'notes') then
+    alter publication pgchannel add table public.notes;
   end if;
 end
 $$;

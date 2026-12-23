@@ -19,7 +19,7 @@ alter table public.notes enable row level security;
 grant select on public.notes to authenticated;
 create policy own_notes on public.notes for select to authenticated
   using (owner = current_setting('request.jwt.claims', true)::jsonb ->> 'sub');
-alter publication rowwire add table public.notes;
+alter publication pgchannel add table public.notes;
 create policy room_receive on realtime.messages for select to authenticated using (realtime.topic() = 'room:1');
 create policy room_send on realtime.messages for insert to authenticated with check (realtime.topic() = 'room:1');
 `;

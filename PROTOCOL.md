@@ -4,9 +4,9 @@ JSON text frames over WebSocket, in the style of Phoenix channels.
 
 ## Connect
 
-`GET /realtime/v1/websocket?vsn=1.0.0`, offering the subprotocol `rowwire.v1`. `vsn` may be left out.
+`GET /realtime/v1/websocket?vsn=1.0.0`, offering the subprotocol `pgchannel.v1`. `vsn` may be left out.
 
-Send the API key in the `apikey` header. A browser cannot set headers on a WebSocket, so it offers a second subprotocol, `apikey.<key>`; the server always selects `rowwire.v1`. A key in the URL is refused.
+Send the API key in the `apikey` header. A browser cannot set headers on a WebSocket, so it offers a second subprotocol, `apikey.<key>`; the server always selects `pgchannel.v1`. A key in the URL is refused.
 
 A refused upgrade is an HTTP error with a problem document (RFC 9457): `title`, `status`, `detail` and `code`. Act on `code`; it does not change.
 

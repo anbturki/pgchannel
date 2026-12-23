@@ -16,17 +16,17 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/anbturki/rowwire/internal/config"
-	"github.com/anbturki/rowwire/internal/realtime"
-	"github.com/anbturki/rowwire/internal/realtimepg"
-	"github.com/anbturki/rowwire/internal/realtimerepl"
-	"github.com/anbturki/rowwire/internal/setup"
+	"github.com/anbturki/pgchannel/internal/config"
+	"github.com/anbturki/pgchannel/internal/realtime"
+	"github.com/anbturki/pgchannel/internal/realtimepg"
+	"github.com/anbturki/pgchannel/internal/realtimerepl"
+	"github.com/anbturki/pgchannel/internal/setup"
 )
 
 const (
 	// adminURLVariable names a throwaway Postgres server with wal_level = logical; the tests
 	// create databases and roles in it.
-	adminURLVariable = "ROWWIRE_TEST_ADMIN_URL"
+	adminURLVariable = "PGCHANNEL_TEST_ADMIN_URL"
 	frameWait        = 15 * time.Second
 	testPassword     = "test-password"
 )
@@ -48,7 +48,7 @@ func newWorld(t *testing.T) *world {
 	if raw == "" {
 		t.Skip(adminURLVariable + " is not set; scripts/test.sh sets it")
 	}
-	name := "rowwire_test_" + strings.ToLower(rand.Text()[:10])
+	name := "pgchannel_test_" + strings.ToLower(rand.Text()[:10])
 	server := open(t, raw)
 	execAll(t, server, "create database "+name)
 	t.Cleanup(func() { execAll(t, server, "drop database "+name+" with (force)") })
@@ -59,8 +59,8 @@ func newWorld(t *testing.T) *world {
 	}
 	base.Path = "/" + name
 	adminConfig := parse(t, base, nil)
-	loginConfig := parse(t, base, url.UserPassword("rowwire_test_login", testPassword))
-	feedConfig := parse(t, base, url.UserPassword("rowwire_test_feed", testPassword))
+	loginConfig := parse(t, base, url.UserPassword("pgchannel_test_login", testPassword))
+	feedConfig := parse(t, base, url.UserPassword("pgchannel_test_feed", testPassword))
 	for range 2 {
 		if _, err := setup.Run(t.Context(), adminConfig, loginConfig, feedConfig); err != nil {
 			t.Fatal(err)

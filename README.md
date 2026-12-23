@@ -1,4 +1,4 @@
-# rowwire
+# pgchannel
 
 A realtime server for Postgres: one Go binary beside your database, and a TypeScript client.
 
@@ -18,19 +18,19 @@ You need Docker with Compose. From this folder:
 Build the image.
 
 ```bash
-docker build -t rowwire:local .
+docker build -t pgchannel:local .
 ```
 
 Generate your keys and passwords.
 
 ```bash
-docker run --rm rowwire:local keys > .env
+docker run --rm pgchannel:local keys > .env
 ```
 
 Start Postgres and the server.
 
 ```bash
-docker compose up -d --wait rowwire
+docker compose up -d --wait pgchannel
 ```
 
 Add a table to watch and the policies of one private channel.
@@ -51,7 +51,7 @@ In a second terminal, change a row. The demo prints it.
 docker compose exec postgres psql -U postgres -d app -c "insert into notes (body) values ('Hello')"
 ```
 
-The server listens on `http://127.0.0.1:3941`; set `ROWWIRE_PORT` in `.env` for another port. This removes everything, the database too:
+The server listens on `http://127.0.0.1:3941`; set `PGCHANNEL_PORT` in `.env` for another port. This removes everything, the database too:
 
 ```bash
 docker compose --profile demo down -v
@@ -59,10 +59,10 @@ docker compose --profile demo down -v
 
 ## Client
 
-Install the client with `npm install @aliturki/rowwire@next`. It has no dependencies and runs in browsers, Node.js 22 or later, Bun and Deno.
+Install the client with `npm install pgchannel@next`. It has no dependencies and runs in browsers, Node.js 22 or later, Bun and Deno.
 
 ```ts
-import { createRealtimeClient } from "@aliturki/rowwire";
+import { createRealtimeClient } from "pgchannel";
 
 const client = createRealtimeClient({
   url: "https://realtime.example.com",
@@ -91,20 +91,20 @@ await room.track({ name: "Ana" });
 
 ## Your own database
 
-The server is the image `ghcr.io/anbturki/rowwire:next`, for amd64 and arm64.
+The server is the image `ghcr.io/anbturki/pgchannel:next`, for amd64 and arm64.
 
 Postgres 16 or later with `wal_level = logical`. Set `max_slot_wal_keep_size` too, so a server that crashed and stayed down cannot fill the disk; `setup` warns when it is not set.
 
 1. Choose two new logins, not ones you already use, and write their URLs. `setup` creates them with these names and passwords. Without `sslmode` the connection is `verify-full`; `sslmode=disable` is for a private network only.
-2. Run `rowwire setup` once with `ROWWIRE_ADMIN_URL`, `ROWWIRE_DATABASE_URL` and `ROWWIRE_REPLICATION_URL`. The admin must be able to create roles with `REPLICATION`. The server itself never needs the admin URL. Running it again is safe, and sets the logins' passwords to the ones given.
-3. Run `rowwire serve` with the [settings](docs/settings.md).
+2. Run `pgchannel setup` once with `PGCHANNEL_ADMIN_URL`, `PGCHANNEL_DATABASE_URL` and `PGCHANNEL_REPLICATION_URL`. The admin must be able to create roles with `REPLICATION`. The server itself never needs the admin URL. Running it again is safe, and sets the logins' passwords to the ones given.
+3. Run `pgchannel serve` with the [settings](docs/settings.md).
 
 `setup` creates the schema `realtime`, the roles `anon` and `authenticated` when missing, the two logins and an empty publication. It refuses a database whose `realtime` schema is not its own, such as a Supabase project's.
 
 ### Send a table's changes
 
 ```sql
-alter publication rowwire add table public.notes;
+alter publication pgchannel add table public.notes;
 ```
 
 A user gets a change only when they may read the row: grant `select` to `authenticated` (or `anon`) and turn on row level security. **A table with no row level security sends every row to anyone with `select`.** A deleted row can no longer be checked, so users get its primary key alone, and every subscriber of the table gets it.
@@ -122,7 +122,7 @@ using (exists (
 ));
 ```
 
-A policy's answer is kept for a minute (`ROWWIRE_POLICY_CACHE_SECONDS`), and a client already on a channel stays until it leaves, its token is renewed or its token expires.
+A policy's answer is kept for a minute (`PGCHANNEL_POLICY_CACHE_SECONDS`), and a client already on a channel stays until it leaves, its token is renewed or its token expires.
 
 ### Broadcast from SQL
 
@@ -135,7 +135,7 @@ It is sent when the transaction commits. Every role that can log in to the datab
 ### Broadcast over HTTP
 
 ```bash
-curl https://realtime.example.com/realtime/v1/broadcast -H "apikey: $ROWWIRE_SECRET_KEY" -H "content-type: application/json" -d '{"messages":[{"topic":"room:1","event":"say","payload":{"text":"hi"},"private":true}]}'
+curl https://realtime.example.com/realtime/v1/broadcast -H "apikey: $PGCHANNEL_SECRET_KEY" -H "content-type: application/json" -d '{"messages":[{"topic":"room:1","event":"say","payload":{"text":"hi"},"private":true}]}'
 ```
 
 ## Sign-in

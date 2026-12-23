@@ -1,12 +1,12 @@
 # A local stack: Postgres, its one-time setup and the server. `keys` prints the .env it needs.
-name: rowwire
+name: pgchannel
 
 x-server: &server
-  image: rowwire:local
+  image: pgchannel:local
   build: .
   environment: &urls
-    ROWWIRE_DATABASE_URL: postgres://rowwire_login:${ROWWIRE_LOGIN_PASSWORD:?run the keys command first}@postgres:5432/app?sslmode=disable
-    ROWWIRE_REPLICATION_URL: postgres://rowwire_feed:${ROWWIRE_FEED_PASSWORD:?run the keys command first}@postgres:5432/app?sslmode=disable
+    PGCHANNEL_DATABASE_URL: postgres://pgchannel_login:${PGCHANNEL_LOGIN_PASSWORD:?run the keys command first}@postgres:5432/app?sslmode=disable
+    PGCHANNEL_REPLICATION_URL: postgres://pgchannel_feed:${PGCHANNEL_FEED_PASSWORD:?run the keys command first}@postgres:5432/app?sslmode=disable
 
 services:
   postgres:
@@ -28,23 +28,23 @@ services:
     command: ["setup"]
     environment:
       <<: *urls
-      ROWWIRE_ADMIN_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/app?sslmode=disable
+      PGCHANNEL_ADMIN_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/app?sslmode=disable
     healthcheck:
       disable: true
     depends_on:
       postgres:
         condition: service_healthy
 
-  rowwire:
+  pgchannel:
     <<: *server
     environment:
       <<: *urls
-      ROWWIRE_PUBLISHABLE_KEYS: ${ROWWIRE_PUBLISHABLE_KEYS:?run the keys command first}
-      ROWWIRE_SECRET_KEYS: ${ROWWIRE_SECRET_KEYS:?run the keys command first}
-      ROWWIRE_JWT_SECRET: ${ROWWIRE_JWT_SECRET:?run the keys command first}
-      ROWWIRE_ALLOWED_ORIGINS: ${ROWWIRE_ALLOWED_ORIGINS:-}
+      PGCHANNEL_PUBLISHABLE_KEYS: ${PGCHANNEL_PUBLISHABLE_KEYS:?run the keys command first}
+      PGCHANNEL_SECRET_KEYS: ${PGCHANNEL_SECRET_KEYS:?run the keys command first}
+      PGCHANNEL_JWT_SECRET: ${PGCHANNEL_JWT_SECRET:?run the keys command first}
+      PGCHANNEL_ALLOWED_ORIGINS: ${PGCHANNEL_ALLOWED_ORIGINS:-}
     ports:
-      - "127.0.0.1:${ROWWIRE_PORT:-3941}:8080"
+      - "127.0.0.1:${PGCHANNEL_PORT:-3941}:8080"
     restart: unless-stopped
     stop_grace_period: 30s
     depends_on:
@@ -57,13 +57,13 @@ services:
     init: true
     command: ["bun", "/app/examples/demo.mts"]
     environment:
-      ROWWIRE_URL: http://rowwire:8080
-      ROWWIRE_KEY: ${ROWWIRE_PUBLISHABLE_KEYS}
+      PGCHANNEL_URL: http://pgchannel:8080
+      PGCHANNEL_KEY: ${PGCHANNEL_PUBLISHABLE_KEYS}
     volumes:
       - ./client:/app/client:ro
       - ./examples:/app/examples:ro
     depends_on:
-      rowwire:
+      pgchannel:
         condition: service_healthy
 
 volumes:

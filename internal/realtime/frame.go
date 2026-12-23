@@ -3,7 +3,7 @@ package realtime
 import (
 	"encoding/json"
 
-	"github.com/anbturki/rowwire/internal/problem"
+	"github.com/anbturki/pgchannel/internal/problem"
 )
 
 // Frame is one protocol message, a JSON object. Seq numbers every frame the server sends on

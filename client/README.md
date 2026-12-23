@@ -1,13 +1,13 @@
-# rowwire client
+# pgchannel client
 
-TypeScript client for a [rowwire](https://github.com/anbturki/rowwire) server: channels, broadcast, presence and Postgres changes. No dependencies; browsers, Node.js 22 or later, Bun and Deno.
+TypeScript client for a [pgchannel](https://github.com/anbturki/pgchannel) server: channels, broadcast, presence and Postgres changes. No dependencies; browsers, Node.js 22 or later, Bun and Deno.
 
 ```sh
-npm install @aliturki/rowwire@next
+npm install pgchannel@next
 ```
 
 ```ts
-import { createRealtimeClient } from "@aliturki/rowwire";
+import { createRealtimeClient } from "pgchannel";
 
 const client = createRealtimeClient({ url: "https://realtime.example.com", apiKey: "publishable_..." });
 client
@@ -16,6 +16,6 @@ client
   .subscribe();
 ```
 
-It reconnects and joins its channels again on its own. The [server's README](https://github.com/anbturki/rowwire#readme) holds the full guide.
+It reconnects and joins its channels again on its own. The [server's README](https://github.com/anbturki/pgchannel#readme) holds the full guide.
 
 Alpha: anything may change between versions.
