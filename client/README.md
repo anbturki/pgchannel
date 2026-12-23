@@ -3,11 +3,11 @@
 TypeScript client for a [rowwire](https://github.com/anbturki/rowwire) server: channels, broadcast, presence and Postgres changes. No dependencies; browsers, Node.js 22 or later, Bun and Deno.
 
 ```sh
-npm install rowwire@next
+npm install @aliturki/rowwire@next
 ```
 
 ```ts
-import { createRealtimeClient } from "rowwire";
+import { createRealtimeClient } from "@aliturki/rowwire";
 
 const client = createRealtimeClient({ url: "https://realtime.example.com", apiKey: "publishable_..." });
 client

@@ -59,10 +59,10 @@ docker compose --profile demo down -v
 
 ## Client
 
-Install the client with `npm install rowwire@next`. It has no dependencies and runs in browsers, Node.js 22 or later, Bun and Deno.
+Install the client with `npm install @aliturki/rowwire@next`. It has no dependencies and runs in browsers, Node.js 22 or later, Bun and Deno.
 
 ```ts
-import { createRealtimeClient } from "rowwire";
+import { createRealtimeClient } from "@aliturki/rowwire";
 
 const client = createRealtimeClient({
   url: "https://realtime.example.com",
