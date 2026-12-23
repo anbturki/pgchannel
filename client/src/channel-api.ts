@@ -88,7 +88,7 @@ export interface PostgresChange<
   readonly errors: readonly string[] | null;
 }
 
-/** A notice about the channel's database changes: `ok` once its subscriptions are live; `error` with a stable code as `message`, `realtime_changes_missed` when changes were lost, so fetch the rows again; `realtime_changes_unavailable` when the changes feed is busy, so join again shortly. */
+/** A notice about the channel's database changes: `ok` once its subscriptions are live; `error` with a stable code as `message`, `realtime_changes_missed` when changes were lost, so fetch the rows again; `realtime_changes_unavailable` when no changes come for now: `realtime_changes_missed` follows once they do. */
 export interface SystemMessage {
   readonly type: SystemType;
   readonly status: RealtimeReplyStatus;

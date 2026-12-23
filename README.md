@@ -152,6 +152,7 @@ JWTs are yours: signed with one HS256 secret, or with keys at a JWKS URL. `sub` 
 
 - **One server per database.** Two servers do not share channels or presence, and only one of them can read changes.
 - **Changes are sent at most once.** When some are lost, for example across a server restart, each subscriber gets a `system` message with `realtime_changes_missed`: fetch the rows again.
+- **With row level security, an insert or update is sent only while the row still holds its values.** The policy can judge only the row as it is now, so older values could reach someone who was never allowed to read them. When a row is inserted and updated at once, a listener of `*` gets only the `UPDATE`, and a listener of `INSERT` alone gets `realtime_changes_missed` when the user may read the row now and it matches the filter. It gets no notice when the primary key was changed too.
 - Broadcasts are not stored. A client that is offline misses them.
 - Put a TLS proxy in front of the server for anything but local use.
 

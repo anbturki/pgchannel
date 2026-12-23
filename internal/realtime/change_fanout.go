@@ -2,6 +2,7 @@ package realtime
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -141,7 +142,51 @@ func (c *ChangeSubscriptions) judge(ctx context.Context, change Change, group *c
 	}
 	if verdict.Readable {
 		c.deliver(change, shape, group, verdict)
+		return
 	}
+	if verdict.Overtaken && change.Kind == ChangeInsert {
+		c.tellOvertaken(ctx, check, group)
+	}
+}
+
+// tellOvertaken tells the entries that listen for inserts alone of an insert held back only
+// because its row changed since: the update that overtook it never reaches them. Their
+// filters are asked about the row as the caller reads it now, so the notice says nothing
+// about the values held back.
+func (c *ChangeSubscriptions) tellOvertaken(ctx context.Context, check ChangeCheck, group *changeGroup) {
+	var channels []*changeChannel
+	check.Filters, check.CheckRow, check.Current = nil, false, true
+	for _, target := range group.targets {
+		for _, entry := range target.entries {
+			if entry.Event == ChangeEventInsert {
+				channels = append(channels, target.channel)
+				check.Filters = append(check.Filters, entry.Filters)
+			}
+		}
+	}
+	if len(channels) == 0 {
+		return
+	}
+	verdict, err := c.check(ctx, check)
+	if err != nil {
+		c.logFailure("change", err)
+		verdict, err = c.recheck(ctx, check)
+	}
+	if err != nil {
+		c.logFailure("change", err)
+		c.tell(slices.Compact(channels), codeChangesMissed)
+		return
+	}
+	if !verdict.Readable {
+		return
+	}
+	var told []*changeChannel
+	for i, isMatch := range verdict.Matches {
+		if isMatch {
+			told = append(told, channels[i])
+		}
+	}
+	c.tell(slices.Compact(told), codeChangesMissed)
 }
 
 // checkOf is the check's rows and the filters of every matched entry of the group, in

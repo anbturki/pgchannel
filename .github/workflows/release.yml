@@ -75,7 +75,18 @@ jobs:
       - run: bun install --frozen-lockfile
         working-directory: client
 
+      - name: Skip a version npm already has
+        id: published
+        working-directory: client
+        run: |
+          package="$(jq -r '"\(.name)@\(.version)"' package.json)"
+          if [ -n "$(npm view "$package" version 2>/dev/null)" ]; then
+            echo "$package is on npm already"
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Publish
+        if: steps.published.outputs.found != 'true'
         working-directory: client
         env:
           DIST_TAG: ${{ needs.version.outputs.prerelease == 'true' && 'next' || 'latest' }}

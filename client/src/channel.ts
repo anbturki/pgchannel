@@ -91,6 +91,8 @@ export class ChannelSession implements RealtimeChannel {
   #joinToken: string | null = null;
   /** The join refused for an expired token, and the token it carried: the next join waits for another. */
   #expired: ExpiredJoin | null = null;
+  /** Why the server closed the channel for good, until it is joined again. */
+  #closedFor: RealtimeApiError | null = null;
 
   constructor(
     name: string,
@@ -248,6 +250,7 @@ export class ChannelSession implements RealtimeChannel {
     if (!this.#deps.connection.isConnected()) return;
     clearTimeout(this.#rejoinTimer);
     this.#presence.clear();
+    this.#closedFor = null;
     this.#joinToken = this.#deps.joinToken();
     const frame = this.#frame(
       REALTIME_CLIENT_EVENT.join,
@@ -343,18 +346,20 @@ export class ChannelSession implements RealtimeChannel {
       this.#setState(REALTIME_CHANNEL_STATE.errored);
   }
 
-  /** Sends the token to the joined channel; a refusal ends the join with it, so nothing more arrives under the earlier token. */
+  /** Sends the token to the joined channel; a refusal ends the join with it, so nothing more arrives under the earlier token. A channel the server closed for now joins again by itself with the token, so that is no refusal. */
   async refreshToken(token: string): Promise<void> {
     if (this.#state !== REALTIME_CHANNEL_STATE.joined) return;
     const payload = { access_token: token };
+    const joinRef = this.#joinRef;
     const frame = this.#frame(
       REALTIME_CLIENT_EVENT.accessToken,
       payload,
-      this.#joinRef,
+      joinRef,
     );
-    await this.#expectOk(frame).catch((error: unknown) =>
-      this.#refreshRefused(error),
-    );
+    await this.#expectOk(frame).catch((error: unknown) => {
+      if (this.#joinRef === joinRef) this.#refreshRefused(error);
+    });
+    if (this.#closedFor !== null) throw this.#closedFor;
   }
 
   #refreshRefused(error: unknown): never {
@@ -412,6 +417,8 @@ export class ChannelSession implements RealtimeChannel {
 
   #closedByServer(payload: FramePayload) {
     const refusal = socketRefusalOf(payload);
+    this.#presence.clear();
+    if (JOIN_AGAIN_AFTER.has(refusal.code)) return this.#joinRefused(refusal);
     this.#deps.log({
       level: REALTIME_LOG_LEVEL.warn,
       message: "channel closed by the server",
@@ -420,7 +427,7 @@ export class ChannelSession implements RealtimeChannel {
     });
     this.#wantsJoin = false;
     this.#joinRef = null;
-    this.#presence.clear();
+    this.#closedFor = refusal;
     this.#setState(REALTIME_CHANNEL_STATE.closed, refusal);
   }
 

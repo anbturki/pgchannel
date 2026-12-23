@@ -59,6 +59,9 @@ type ChangeCheck struct {
 	Filtered RowValues
 	Filters  [][]ChangeFilter
 	CheckRow bool
+	// Current evaluates the filters on the row New names as the role reads it now, and
+	// renders nothing; the row is not readable when the role reads none.
+	Current bool
 }
 
 // ChangeVerdict is a check's answer: each column's JSON value of New and Old, whether
@@ -69,6 +72,8 @@ type ChangeVerdict struct {
 	OldRecord map[string]json.RawMessage
 	Matches   []bool
 	Readable  bool
+	// Overtaken: the role reads the row as it is now, but it no longer holds New's values.
+	Overtaken bool
 }
 
 // ChangeAccess reads the database for the change subscriptions. A failure comes as a

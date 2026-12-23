@@ -86,21 +86,18 @@ func (s Source) stream(ctx context.Context, stream realtime.ChangeStream, sink r
 }
 
 // start begins streaming: a fresh read starts from a new slot; a later read resumes the
-// slot after the stream's From, or makes it again and tells the subscribers to resync when
-// it is gone (a new slot starts where it is made, whatever From says).
+// slot after the stream's From, or tells the sink the slot is gone and makes it again (a new
+// slot starts where it is made, whatever From says).
 func (s Source) start(ctx context.Context, slot slotCommands, stream realtime.ChangeStream, sink realtime.ChangeSink) error {
 	if stream.Fresh {
 		return slot.restart(ctx, realtime.Publication)
 	}
-	err := slot.start(ctx, realtime.Publication, stream.From)
-	if !errors.Is(err, errSlotMissing) {
+	err := slot.resume(ctx, realtime.Publication, stream.From)
+	if !errors.Is(err, errSlotGone) {
 		return err
 	}
-	if err := slot.create(ctx); err != nil {
-		return err
-	}
-	sink.Resync()
-	return slot.start(ctx, realtime.Publication, slotStart)
+	sink.SlotGone()
+	return slot.restart(ctx, realtime.Publication)
 }
 
 // Drop removes the slot under its lock, so it never drops one another server now

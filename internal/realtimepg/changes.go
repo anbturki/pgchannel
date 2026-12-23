@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
@@ -119,13 +120,18 @@ func verdictOf(ctx context.Context, tx *sql.Tx, check realtime.ChangeCheck) (rea
 		return realtime.ChangeVerdict{}, err
 	}
 	var record, old, matches []byte
+	var holds sql.NullBool
 	var verdict realtime.ChangeVerdict
 	// The text varies with the subscriptions, so caching its plan would only fill the session.
 	args := append([]any{pgx.QueryExecModeExec}, built.args...)
-	err = tx.QueryRowContext(ctx, built.text.String(), args...).Scan(&record, &old, &matches, &verdict.Readable)
+	err = tx.QueryRowContext(ctx, built.text.String(), args...).Scan(&record, &old, &matches, &holds)
+	if check.Current && errors.Is(err, sql.ErrNoRows) {
+		return realtime.ChangeVerdict{Matches: make([]bool, len(check.Filters))}, nil
+	}
 	if err != nil {
 		return realtime.ChangeVerdict{}, fmt.Errorf("realtimepg: check the change: %w", err)
 	}
+	verdict.Readable, verdict.Overtaken = holds.Bool, holds.Valid && !holds.Bool
 	if verdict.Record, err = objectOf(record); err != nil {
 		return realtime.ChangeVerdict{}, err
 	}

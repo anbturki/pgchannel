@@ -77,4 +77,19 @@ The whole-server rates are counted twice, once for secret keys and once for ever
 | `pgchannel keys` | Prints new keys and passwords |
 | `pgchannel healthcheck` | Exits 0 while the server beside it answers |
 
-`GET /healthz` answers 200 while the server runs. `GET /readyz` answers 503 once it is stopping. Logs are JSON lines on standard output, and never hold a key, a token or a payload.
+`GET /healthz` answers 200 while the server runs. `GET /readyz` answers 200 or 503 with `{ "ready": true, "draining": false, "changes": "live" }`:
+
+| `changes` | Status | Meaning |
+|---|---|---|
+| `live` | 200 | Row changes are being read |
+| `held` | 200 | Another connection reads this database's changes, such as the old server's in a rolling update. This server takes over when it closes |
+| `starting` | 503 | The first read has not begun |
+| `failing` | 503 | The last read failed. It is tried again every `PGCHANNEL_CHANGE_RETRY_SECONDS`; the log has the kind of failure and Postgres's SQLSTATE |
+
+A server that is stopping answers 503 too, with `draining` true. Broadcast and presence between clients work whatever `changes` says; use `/healthz` if you would rather keep the server in rotation. A rolling update needs two connections of the replication login at once.
+
+When a read fails and the next one fails too, at once or within 10 seconds, every subscriber is told `realtime_changes_unavailable`, and `realtime_changes_missed` once a read begins again.
+
+When Postgres gives up the server's replication slot, for example past `max_slot_wal_keep_size`, the server makes a new one by itself. Every subscriber of row changes is told `realtime_changes_unavailable`, then `realtime_changes_missed` once the new one is read. Messages sent with `realtime.send()` in between are lost without a notice.
+
+Logs are JSON lines on standard output, and never hold a key, a token or a payload.

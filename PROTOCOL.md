@@ -32,7 +32,7 @@ A frame that is not valid JSON of this shape closes the socket, and so does a bi
 | `heartbeat` | `{}` on topic `phoenix`. Send one every 25 seconds |
 | `phx_join` | `{ "config": {...}, "access_token": "..." }`. The token is optional. Joining again replaces the first join |
 | `phx_leave` | `{}` |
-| `access_token` | `{ "access_token": "..." }`: a new token for the same user. Private channels are checked again, as they are when a join brings a new token |
+| `access_token` | `{ "access_token": "..." }`: a new token for the same user. Private channels are checked again, as they are when a join brings a new token. Once per connection is enough: the same token again changes nothing |
 | `broadcast` | `{ "type": "broadcast", "event": "say", "payload": {...} }` |
 | `presence` | `{ "type": "presence", "event": "track", "payload": {...} }`, or `untrack` |
 
@@ -68,12 +68,12 @@ One socket has one user. Another user's token is refused: open a new socket.
 | Event | Payload |
 |---|---|
 | `phx_reply` | As above |
-| `phx_close` | `{}`, or a problem document when the server ended the channel |
+| `phx_close` | `{}`, or a problem document when the server ended the channel. After `realtime_too_many_joins` or `unavailable`, join again after a wait. Any other code is final |
 | `broadcast` | As sent |
 | `presence_state` | After a join: `{ "<key>": { "metas": [{ "phx_ref": "...", ... }] } }` |
 | `presence_diff` | `{ "joins": {...}, "leaves": {...} }`, both in that shape |
 | `postgres_changes` | `{ "ids": [1], "data": {...} }`. `data` has `schema`, `table`, `type`, `commit_timestamp`, `columns`, `record`, `old_record`, `errors` |
-| `system` | `{ "extension": "postgres_changes", "status": "ok", "channel": "room:1", "message": "..." }`. `ok` once changes are live. `error` with `realtime_changes_missed` (fetch the rows again) or `realtime_changes_unavailable` |
+| `system` | `{ "extension": "postgres_changes", "status": "ok", "channel": "room:1", "message": "..." }`. `ok` once changes are live. `error` with `realtime_changes_missed` (fetch the rows again) or `realtime_changes_unavailable` (no changes come for now; `realtime_changes_missed` follows once they do) |
 
 ## Close reasons
 

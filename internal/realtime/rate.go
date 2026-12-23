@@ -114,6 +114,10 @@ func (r *Rates) takeSender(caller Caller, count int, now time.Time) bool {
 	return taken
 }
 
+// maxRegrantsPerSecond bounds how often one socket's new tokens have its private channels
+// judged again: each time may cost a policy check per channel.
+const maxRegrantsPerSecond = 2
+
 // takeShared spends one action of kind from the server's rate.
 func (s *Session) takeShared(kind rateKind) bool {
 	return s.deps.Rates.take(sharedRate{kind: kind, server: s.deps.Server}, 1, s.deps.Now())

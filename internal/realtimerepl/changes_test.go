@@ -40,6 +40,7 @@ type world struct {
 	channels *realtime.Channels
 	access   realtime.ChannelAccess
 	feature  realtime.JoinFeature
+	feed     *realtime.ChangeFeed
 }
 
 func newWorld(t *testing.T) *world {
@@ -93,20 +94,14 @@ func (w *world) start(login, feedLogin *pgx.ConnConfig) {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	w.feature = changes.Feature()
+	w.feed, w.feature = feed, changes.Feature()
 	w.access = realtimepg.PolicyCheck{DB: db}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { defer close(done); feed.Run(ctx) }()
 	go changes.Run(ctx)
 	w.t.Cleanup(func() { cancel(); <-done; _ = db.Close() })
-	deadline := time.Now().Add(frameWait)
-	for !feed.Live() {
-		if time.Now().After(deadline) {
-			w.t.Fatal("the change feed did not go live")
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	w.waitForFeed(realtime.FeedLive)
 }
 
 // defaultSettings are the server's own defaults, public channels allowed.
@@ -309,6 +304,33 @@ func TestAnUpdateTheRowNoLongerHoldsIsNotDelivered(t *testing.T) {
 	assertNextChange(t, alice, change{"UPDATE", `{"id":1,"name":"public","owner":"alice"}`, `{"id":1}`})
 }
 
+// An insert whose row changed before its check is not delivered. A listener of inserts alone
+// would never learn of the row, so it is told to fetch again, but only when it may read the
+// row now.
+func TestAnOvertakenInsertTellsWhoListensForInsertsAloneToFetchAgain(t *testing.T) {
+	w := newWorld(t)
+	alice, bob := w.joinLive("alice", itemsEntry("INSERT")), w.joinLive("bob", itemsEntry("INSERT"))
+	both := w.joinLive("alice", itemsEntry("*"))
+	formerly := itemsEntry("INSERT")
+	formerly["filter"] = "name=eq.secret"
+	prying := w.joinLive("alice", formerly)
+	execAll(t, w.admin,
+		`do $$ begin
+			insert into public.items values (1, 'secret', 'alice');
+			update public.items set name = 'public' where id = 1;
+		end $$`,
+		"insert into public.items values (2, 'next', 'bob')",
+		"insert into public.items values (3, 'secret', 'alice')",
+	)
+	told := nextFrame(t, alice)
+	if told.Event != realtime.EventSystem || !strings.Contains(string(told.Payload), "realtime_changes_missed") {
+		t.Fatalf("alice got %s %s, want realtime_changes_missed", told.Event, told.Payload)
+	}
+	assertNextChange(t, both, change{"UPDATE", `{"id":1,"name":"public","owner":"alice"}`, `{"id":1}`})
+	assertNextChange(t, bob, change{"INSERT", `{"id":2,"name":"next","owner":"bob"}`, ""})
+	assertNextChange(t, prying, change{"INSERT", `{"id":3,"name":"secret","owner":"alice"}`, ""})
+}
+
 func TestAColumnTheRoleMayNotReadIsLeftOut(t *testing.T) {
 	w := newWorld(t)
 	execAll(t, w.admin,
@@ -324,6 +346,51 @@ func TestAColumnTheRoleMayNotReadIsLeftOut(t *testing.T) {
 		t.Fatalf("the columns name one alice may not read: %v", columns)
 	}
 	assertNextChange(t, alice, change{"UPDATE", visible, `{"id":1}`})
+}
+
+// An open transaction keeps the slot's oldest WAL, so writing past the limit loses it.
+func TestAfterPostgresGivesUpTheSlotListenersAreToldAndChangesArriveAgain(t *testing.T) {
+	w := newWorld(t)
+	alice := w.joinLive("alice", itemsEntry("*"))
+	execAll(t, w.admin, "alter system set max_slot_wal_keep_size = '16MB'", "select pg_reload_conf()")
+	t.Cleanup(func() {
+		execAll(t, w.admin, "alter system reset max_slot_wal_keep_size", "select pg_reload_conf()")
+	})
+	open, err := w.admin.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = open.Rollback() }()
+	if _, err := open.ExecContext(t.Context(), "insert into public.items values (1, 'lost', 'alice')"); err != nil {
+		t.Fatal(err)
+	}
+	for range 5 {
+		execAll(t, w.admin, "select pg_logical_emit_message(false, 'test', 'wal')", "select pg_switch_wal()")
+	}
+	execAll(t, w.admin, "checkpoint")
+	w.waitForFeed(realtime.FeedFailing)
+	if err := open.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	for _, code := range []string{"realtime_changes_unavailable", "realtime_changes_missed"} {
+		if told := nextFrame(t, alice); !strings.Contains(string(told.Payload), code) {
+			t.Fatalf("alice got %s %s, want %s", told.Event, told.Payload, code)
+		}
+	}
+	w.waitForFeed(realtime.FeedLive)
+	execAll(t, w.admin, "insert into public.items values (2, 'later', 'alice')")
+	assertNextChange(t, alice, change{"INSERT", `{"id":2,"name":"later","owner":"alice"}`, ""})
+}
+
+func (w *world) waitForFeed(want realtime.ChangeFeedState) {
+	w.t.Helper()
+	deadline := time.Now().Add(frameWait)
+	for w.feed.State() != want {
+		if time.Now().After(deadline) {
+			w.t.Fatalf("the change feed is %s, want %s", w.feed.State(), want)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 // A table's schema is a barrier too, and a fixed-length column must arrive whole.

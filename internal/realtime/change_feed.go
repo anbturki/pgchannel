@@ -11,6 +11,10 @@ import (
 // slotDropLimit bounds dropping the slot at shutdown.
 const slotDropLimit = 10 * time.Second
 
+// steadyRead is how long a read has to last for the next failure to count as the first: one
+// that fails on the same change each time begins well too.
+const steadyRead = 10 * time.Second
+
 // feedEventKind is what the change subscriptions are told.
 type feedEventKind uint8
 
@@ -18,8 +22,22 @@ const (
 	feedChange feedEventKind = iota
 	// feedMissed: changes were lost; fetch afresh.
 	feedMissed
-	// feedUnavailable: another server holds the slot, so no change comes until it lets go.
+	// feedUnavailable: no change comes until feedMissed: another server holds the slot, it is
+	// gone and must be made again, or reads keep failing.
 	feedUnavailable
+)
+
+// ChangeFeedState is what the feed is doing, as readiness tells it.
+type ChangeFeedState string
+
+const (
+	// FeedStarting: no read has begun yet.
+	FeedStarting ChangeFeedState = "starting"
+	FeedLive     ChangeFeedState = "live"
+	// FeedHeld: another server reads this database's changes.
+	FeedHeld ChangeFeedState = "held"
+	// FeedFailing: the last read failed; the next is tried after the retry interval.
+	FeedFailing ChangeFeedState = "failing"
 )
 
 type feedEvent struct {
@@ -44,16 +62,29 @@ type ChangeFeed struct {
 	// overflowed is set when the queue was full and a change was lost.
 	overflowed atomic.Bool
 	// live is true while a subscriber can count on every later change: from the first read of
-	// the slot, through reconnects, until another reader holds it.
+	// the slot, through a reconnect, until another reader holds it, it is gone or reads keep
+	// failing.
 	live atomic.Bool
 	// started is set once a read held the slot, so later reads resume it.
 	started atomic.Bool
 	// through is the last position whose changes were handed on, where a reconnect resumes.
 	through atomic.Uint64
+	state   atomic.Value
+	// readingSince is when the last read began, zero when it did not, and failures the failed
+	// reads in a row; both belong to Run.
+	readingSince time.Time
+	failures     int
 }
 
 func NewChangeFeed(deps ChangeFeedDeps) *ChangeFeed {
-	return &ChangeFeed{deps: deps, events: make(chan feedEvent, deps.Settings.ChangeQueue)}
+	feed := &ChangeFeed{deps: deps, events: make(chan feedEvent, deps.Settings.ChangeQueue)}
+	feed.state.Store(FeedStarting)
+	return feed
+}
+
+func (f *ChangeFeed) State() ChangeFeedState {
+	state, _ := f.state.Load().(ChangeFeedState)
+	return state
 }
 
 // Live reports whether changes committed from now on reach their subscribers.
@@ -64,6 +95,7 @@ func (f *ChangeFeed) Live() bool { return f.live.Load() }
 func (f *ChangeFeed) Run(ctx context.Context) {
 	for ctx.Err() == nil {
 		stream := ChangeStream{Fresh: !f.started.Load(), From: f.through.Load()}
+		f.readingSince = time.Time{}
 		err := f.deps.Source.Stream(ctx, stream, feedSink{feed: f})
 		if ctx.Err() != nil {
 			break
@@ -84,13 +116,29 @@ func (f *ChangeFeed) readFailed(err error) {
 	if !errors.Is(err, ErrChangeSlotHeld) {
 		failure := FailureOf(err)
 		f.deps.Log.Warn("change feed read failed", "class", failure.Class, "sqlstate", failure.SQLState)
+		f.state.Store(FeedFailing)
+		if !f.readingSince.IsZero() && time.Since(f.readingSince) >= steadyRead {
+			f.failures = 0
+		}
+		f.failures++
+		if f.failures > 1 {
+			f.stopServing()
+		}
 		return
 	}
 	f.deps.Log.Warn("change slot held by another server")
+	f.failures = 0
+	f.state.Store(FeedHeld)
+	f.stopServing()
+	f.started.Store(false)
+}
+
+// stopServing tells the subscribers that no change reaches them; Reading tells them to fetch
+// afresh.
+func (f *ChangeFeed) stopServing() {
 	if f.live.Swap(false) {
 		f.offer(feedEvent{kind: feedUnavailable})
 	}
-	f.started.Store(false)
 }
 
 func (f *ChangeFeed) waitRetry(ctx context.Context) bool {
@@ -121,8 +169,8 @@ func (f *ChangeFeed) offer(event feedEvent) {
 	}
 }
 
-// next is the next event; after an overflow everything queued is let go and the loss told
-// instead, so no change older than the client's fetch follows it.
+// next is the next event; after an overflow everything queued is let go and told instead: the
+// loss, or that no change comes for now, so no change older than the client's fetch follows.
 func (f *ChangeFeed) next(ctx context.Context) (feedEvent, bool) {
 	select {
 	case <-ctx.Done():
@@ -136,6 +184,9 @@ func (f *ChangeFeed) next(ctx context.Context) (feedEvent, bool) {
 		select {
 		case <-f.events:
 		default:
+			if !f.live.Load() {
+				return feedEvent{kind: feedUnavailable}, true
+			}
 			return feedEvent{kind: feedMissed}, true
 		}
 	}
@@ -148,6 +199,8 @@ type feedSink struct{ feed *ChangeFeed }
 // afresh and count on what follows.
 func (s feedSink) Reading() {
 	s.feed.started.Store(true)
+	s.feed.readingSince = time.Now()
+	s.feed.state.Store(FeedLive)
 	if s.feed.live.Swap(true) {
 		return
 	}
@@ -161,7 +214,13 @@ func (s feedSink) Change(change Change) {
 	s.feed.offer(feedEvent{kind: feedChange, change: change})
 }
 
-func (s feedSink) Resync() { s.feed.offer(feedEvent{kind: feedMissed}) }
+// SlotGone forgets the position too: a restored database may write below it again, and a
+// resume from it would skip those changes.
+func (s feedSink) SlotGone() {
+	s.feed.deps.Log.Warn("change slot gone, making a new one: changes were missed")
+	s.feed.through.Store(0)
+	s.feed.stopServing()
+}
 
 // Message takes a database broadcast. realtime.send() writes it transactional, so a record
 // written outside a transaction, which is sent even when its transaction rolls back, is let go.

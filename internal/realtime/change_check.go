@@ -48,8 +48,12 @@ func (c *ChangeSubscriptions) checkBatch(ctx context.Context, check ChangeCheck)
 	return verdict, err
 }
 
-// filtersOnly is check without the row's rendering and access, which are answered once.
+// filtersOnly is check without the row's rendering and access, which are answered once; a
+// check of the current row still needs New to find it.
 func filtersOnly(check ChangeCheck) ChangeCheck {
+	if check.Current {
+		return check
+	}
 	check.New, check.Old, check.CheckRow = nil, nil, false
 	return check
 }

@@ -221,7 +221,7 @@ export class RealtimeClient {
     return this.#connection.onStateChange(listener);
   }
 
-  /** Uses `token`, or reads `accessToken` again when none is given, for every later join, and sends it to every joined channel. The server keeps one user per connection, so any other token, or none after one (a sign-out), reconnects and joins every channel again as the new identity unless every channel took it; a refusal ends that channel's join, reaches its `subscribe` listener and rejects this call. */
+  /** Uses `token`, or reads `accessToken` again when none is given, for every later join, and sends it to every joined channel. The server keeps one user per connection, so any other token, or none after one (a sign-out), reconnects and joins every channel again as the new identity unless every channel took it; a refusal ends that channel's join, reaches its `subscribe` listener and rejects this call. A channel the server could not check in time joins again by itself. */
   async setAuth(token?: string | null): Promise<void> {
     this.#isTokenGiven = token !== undefined;
     if (token === undefined) await this.#readToken();
@@ -232,10 +232,10 @@ export class RealtimeClient {
     if (fresh === null) return this.#reconnectAs("the user signed out");
     const channels = [...this.#held.values()];
     const joined = channels.filter(isJoined);
+    const isEveryLiveJoined = joined.length === channels.filter(isLive).length;
     const refreshes = joined.map((entry) => entry.refreshToken(fresh));
     const refused = (await Promise.allSettled(refreshes)).find(isRejected);
     if (refused !== undefined) return this.#refused(refused.reason);
-    const isEveryLiveJoined = joined.length === channels.filter(isLive).length;
     const isTaken = held === null || (joined.length > 0 && isEveryLiveJoined);
     if (!isTaken) return this.#reconnectAs("the access token changed");
     if (joined.length) this.#socketToken = fresh;

@@ -38,7 +38,10 @@ var filterSQL = map[realtime.FilterOperator]string{
 	realtime.FilterImatch: "operator(pg_catalog.~*)",
 }
 
-var errFilterUnknown = errors.New("realtimepg: a filter the check cannot write")
+var (
+	errFilterUnknown = errors.New("realtimepg: a filter the check cannot write")
+	errKeyUnknown    = errors.New("realtimepg: a current row asked for without its primary key")
+)
 
 // statement is SQL text and its parameters, every value a parameter; isValues are the
 // values an is filter takes, written as their SQL keywords.
@@ -54,13 +57,15 @@ func (s *statement) param(value any) string {
 }
 
 // buildCheck writes one statement: the new and old rows as JSON, each subscription's
-// filters as a JSON array of booleans, and whether the caller reads the row.
+// filters as a JSON array of booleans, and whether the row the caller reads holds the
+// change's values.
 func buildCheck(check realtime.ChangeCheck, isValues []string) (*statement, error) {
 	s := &statement{isValues: isValues}
-	s.text.WriteString("select ")
-	s.text.WriteString(recordOf(check.New, newAlias))
-	s.text.WriteString(", ")
-	s.text.WriteString(recordOf(check.Old, oldAlias))
+	rendered, old := recordOf(check.New, newAlias), recordOf(check.Old, oldAlias)
+	if check.Current {
+		rendered, old = noRecord, noRecord
+	}
+	s.text.WriteString("select " + rendered + ", " + old)
 	s.text.WriteString(", pg_catalog.to_jsonb(array[")
 	for i, filters := range check.Filters {
 		if i > 0 {
@@ -71,9 +76,28 @@ func buildCheck(check realtime.ChangeCheck, isValues []string) (*statement, erro
 		}
 	}
 	s.text.WriteString("]::pg_catalog.bool[]), ")
-	s.text.WriteString(readableOf(check))
+	s.text.WriteString(holdsOf(check))
+	if check.Current {
+		return s, s.writeFromCurrent(check)
+	}
 	s.writeFrom(check)
 	return s, nil
+}
+
+// writeFromCurrent takes the filtered row from the table itself, by the new row's key.
+func (s *statement) writeFromCurrent(check realtime.ChangeCheck) error {
+	keys, found := keyMatchOf(check, filteredAlias)
+	if !found {
+		return errKeyUnknown
+	}
+	s.text.WriteString(" from ")
+	s.writeRow(check.Shape, check.New, newAlias)
+	s.text.WriteString(", " + tableOf(check) + " " + filteredAlias + " where " + keys)
+	return nil
+}
+
+func tableOf(check realtime.ChangeCheck) string {
+	return pgx.Identifier{check.Table.Schema, check.Table.Table}.Sanitize()
 }
 
 func recordOf(row realtime.RowValues, alias string) string {
@@ -175,26 +199,25 @@ func (s *statement) comparisonOf(operand, columnType string, filter realtime.Cha
 	return operand + " " + operator + " " + s.param(filter.Value) + textCast + columnType, nil
 }
 
-// readableOf is whether the caller's role reads the new row by its primary key as the table
-// stands now, holding the change's values in every column the
-// role reads, or true when not asked. The policy judges the row as it is now, so a row that
+// holdsOf is whether the row the caller's role reads by the new row's primary key, as the
+// table stands now, holds the change's values in every column the role reads: null when it
+// reads none, true when not asked. The policy judges the row as it is now, so a row that
 // changed since would otherwise carry the change's earlier values to a reader the policy
 // admits only now.
-func readableOf(check realtime.ChangeCheck) string {
+func holdsOf(check realtime.ChangeCheck) string {
 	if !check.CheckRow {
 		return "true"
 	}
-	keys, found := keyMatchOf(check)
+	keys, found := keyMatchOf(check, tableAlias)
 	if !found {
-		return "false"
+		return "null::pg_catalog.bool"
 	}
-	table := pgx.Identifier{check.Table.Schema, check.Table.Table}.Sanitize()
-	return "exists(select from " + table + " " + tableAlias + " where " + keys + " and " + sameValuesOf(check) + ")"
+	return "(select pg_catalog.bool_or(" + sameValuesOf(check) + ") from " + tableOf(check) + " " + tableAlias + " where " + keys + ")"
 }
 
 // keyMatchOf is the current row's primary key equal to the new row's, or false when the
 // table has no key or the change did not carry all of it.
-func keyMatchOf(check realtime.ChangeCheck) (string, bool) {
+func keyMatchOf(check realtime.ChangeCheck, current string) (string, bool) {
 	var keys []string
 	for _, column := range check.Shape.Columns {
 		if !column.Key {
@@ -204,7 +227,7 @@ func keyMatchOf(check realtime.ChangeCheck) (string, bool) {
 			return "", false
 		}
 		name := identifier(column.Name)
-		keys = append(keys, tableAlias+"."+name+" operator(pg_catalog.=) "+newAlias+"."+name)
+		keys = append(keys, current+"."+name+" operator(pg_catalog.=) "+newAlias+"."+name)
 	}
 	return strings.Join(keys, " and "), len(keys) > 0
 }

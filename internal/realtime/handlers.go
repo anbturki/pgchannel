@@ -54,7 +54,8 @@ func (s *Session) leave(_ context.Context, in Frame) {
 }
 
 // refreshToken takes a fresh token for the socket's user: verified as on a join, the same user, its expiry the socket's from now.
-// Its claims may differ, so every private channel is judged again under them. Each refresh
+// New claims have every private channel judged again under them, once: a client sends the
+// same token on each of its channels. Each refresh
 // spends one of the socket's and the server's messages before its token is verified, so a
 // flood of refreshes cannot turn into a flood of token checks.
 func (s *Session) refreshToken(ctx context.Context, in Frame) {
@@ -67,28 +68,43 @@ func (s *Session) refreshToken(ctx context.Context, in Frame) {
 		s.send(refuse(in, codeUserTokenInvalid))
 		return
 	}
+	previous := s.currentUser()
 	if code := s.authenticate(ctx, token); code != "" {
 		s.send(refuse(in, code))
 		return
 	}
-	s.regrant(ctx)
+	if hasNewClaims(previous, s.currentUser()) {
+		s.regrant(ctx)
+	}
 	s.send(replyTo(in, ReplyOK, emptyPayload))
 }
 
 // regrant asks the policies again for each joined private channel as the socket's user now
 // is: a channel the new claims may still read takes its new grant, any other is closed
-// with its refusal. Each check spends one of the socket's private joins and one of the
-// server's joins first, as a join does; a channel past them is closed
-// realtime_too_many_joins, to be joined again, rather than left on its old claims.
+// with its refusal. All of them spend one of the socket's regrants, so a socket may hold
+// more channels than it may join in a second, and each spends one of the server's joins; a
+// channel past them is closed realtime_too_many_joins, to be joined again, rather than left
+// on its old claims.
 func (s *Session) regrant(ctx context.Context) {
-	for _, topic := range s.privateTopics() {
-		if !s.takeJoin() || !s.takeShared(rateJoins) {
+	topics := s.privateTopics()
+	if len(topics) == 0 {
+		return
+	}
+	mayJudge := s.takeRegrant()
+	for _, topic := range topics {
+		if !mayJudge || !s.takeShared(rateJoins) {
 			s.applyGrant(topic, Grant{}, codeTooManyJoins)
 			continue
 		}
 		grant, code := readableGrant(ctx, s.grantRequest(nameOf(topic), true))
 		s.applyGrant(topic, grant, code)
 	}
+}
+
+func (s *Session) takeRegrant() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.regrants.take(s.deps.Now(), 1)
 }
 
 func (s *Session) privateTopics() []string {

@@ -19,15 +19,15 @@ type ChangeSink interface {
 	Through(lsn uint64)
 	Change(change Change)
 	Message(message LogicalMessage)
-	// Resync: the slot was gone and has been made again, so changes in between
-	// are lost and every subscriber should fetch afresh.
-	Resync()
+	// SlotGone: the slot was dropped or lost, with the changes it held. Nothing reaches a
+	// subscriber until Reading, which comes once a new slot is read.
+	SlotGone()
 }
 
 // ChangeStream is one read of the database's changes: Fresh for a feed's first read, which
 // starts from a new slot (a slot left by a reader that died holds changes from before any
 // subscriber came); a later read resumes the slot after From, the last Through, and
-// remakes it when gone.
+// makes it again when gone.
 type ChangeStream struct {
 	Fresh bool
 	From  uint64

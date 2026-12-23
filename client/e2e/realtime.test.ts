@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import {
   createRealtimeClient,
   type PostgresChange,
@@ -21,6 +21,10 @@ create policy own_notes on public.notes for select to authenticated
   using (owner = current_setting('request.jwt.claims', true)::jsonb ->> 'sub');
 alter publication pgchannel add table public.notes;
 create policy room_receive on realtime.messages for select to authenticated using (realtime.topic() = 'room:1');
+create policy team_receive on realtime.messages for select to authenticated using (
+  realtime.topic() like 'team:%'
+  and realtime.topic() is distinct from current_setting('request.jwt.claims', true)::jsonb ->> 'left'
+);
 create policy room_send on realtime.messages for insert to authenticated with check (realtime.topic() = 'room:1');
 `;
 
@@ -63,11 +67,11 @@ afterAll(async () => {
   await stack?.stop();
 }, START_MS);
 
-function tokenOf(subject: string): string {
+function tokenOf(subject: string, claims: object = {}): string {
   const encode = (value: object) =>
     Buffer.from(JSON.stringify(value)).toString("base64url");
   const exp = Math.floor(Date.now() / 1000) + HOUR_SECONDS;
-  const signed = `${encode({ alg: "HS256", typ: "JWT" })}.${encode({ sub: subject, exp })}`;
+  const signed = `${encode({ alg: "HS256", typ: "JWT" })}.${encode({ sub: subject, exp, jti: randomUUID(), ...claims })}`;
   const signature = createHmac("sha256", stack.jwtSecret).update(signed);
   return `${signed}.${signature.digest("base64url")}`;
 }
@@ -178,6 +182,37 @@ test(
 );
 
 test(
+  "a fresh token keeps every private channel it allows, however many, and closes the one it does not",
+  async () => {
+    const client = clientOf("ana");
+    const states: string[] = [];
+    const channels = Array.from({ length: 15 }, (_, team) =>
+      client
+        .channel(`team:${team}`, { config: { private: true } })
+        .subscribe((state) => states.push(state)),
+    );
+    await until("every team is joined", () =>
+      channels.every((channel) => channel.state() === "joined"),
+    );
+    states.length = 0;
+    await client.setAuth();
+    expect(channels.map((channel) => channel.state())).toEqual(
+      channels.map(() => "joined"),
+    );
+    expect(states).toEqual([]);
+
+    const denied = "realtime_channel_access_denied";
+    const refresh = client.setAuth(tokenOf("ana", { left: "team:0" }));
+    await expect(refresh).rejects.toMatchObject({ code: denied });
+    expect(channels[0]?.state()).toBe("closed");
+    await until("the others are joined", () =>
+      channels.slice(1).every((channel) => channel.state() === "joined"),
+    );
+  },
+  TEST_MS,
+);
+
+test(
   "a wrong key, a forged token and a caller no policy names are refused",
   async () => {
     const wrongKey = createRealtimeClient({
@@ -217,6 +252,17 @@ test(
     await stack.restart();
     await until("ana is back", () => ana.notices.length >= 2);
     await until("joined", () => ana.channel.state() === "joined");
+    const ask = () => fetch(`${stack.url}/readyz`);
+    let ready = await ask();
+    for (let tries = 0; !ready.ok && tries < 100; tries += 1) {
+      await Bun.sleep(100);
+      ready = await ask();
+    }
+    expect(await ready.json()).toEqual({
+      ready: true,
+      draining: false,
+      changes: "live",
+    });
     await stack.sql("insert into public.notes values (3, 'ana', 'later')");
     await until("the change arrives", () =>
       ana.changes.some((change) => change.new.id === 3),

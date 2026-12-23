@@ -13,11 +13,13 @@ import (
 )
 
 // SQLSTATEs the slot commands answer (PostgreSQL 18 Appendix A): a slot that does not
-// exist, one that does, and one another session is reading.
+// exist, one that does, one another session is reading, and one in the wrong state, which
+// a lost slot answers but a server without logical decoding answers too.
 const (
 	undefinedObject = "42704"
 	duplicateObject = "42710"
 	objectInUse     = "55006"
+	wrongState      = "55000"
 )
 
 // The replication commands (54.4): a logical slot with pgoutput that exports no snapshot,
@@ -30,13 +32,17 @@ const (
 	dropSlotCommand   = "DROP_REPLICATION_SLOT %s"
 	startCommand      = "START_REPLICATION SLOT %s LOGICAL %s (proto_version '1', publication_names '%s', messages 'true')"
 	lockTaken         = "t"
+	// slotLostStatement: Postgres gave up the slot, for one because it held more WAL than
+	// max_slot_wal_keep_size, and never sends from it again (52.20 pg_replication_slots).
+	slotLostStatement = "select wal_status operator(pg_catalog.=) 'lost' from pg_catalog.pg_replication_slots where slot_name operator(pg_catalog.=) '%s'"
+	slotLost          = "t"
 )
 
 // safeName is what a slot or publication name may hold here: our own names only.
 var safeName = regexp.MustCompile(`^[a-z0-9_]{1,63}$`)
 
 var (
-	errSlotMissing  = errors.New("realtimerepl: the slot does not exist")
+	errSlotGone     = errors.New("realtimerepl: the slot does not exist or is lost")
 	errNameRefused  = errors.New("realtimerepl: a slot or publication name outside [a-z0-9_]")
 	errStartRefused = errors.New("realtimerepl: the server did not start streaming")
 )
@@ -57,11 +63,40 @@ func (s slotCommands) lock(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("realtimerepl: lock the slot: %w", err)
 	}
-	isTaken := len(results) == 1 && len(results[0].Rows) == 1 && string(results[0].Rows[0][0]) == lockTaken
-	if !isTaken {
+	if !answers(results, lockTaken) {
 		return realtime.ErrChangeSlotHeld
 	}
 	return nil
+}
+
+func answers(results []*pgconn.Result, want string) bool {
+	return len(results) == 1 && len(results[0].Rows) == 1 && string(results[0].Rows[0][0]) == want
+}
+
+func (s slotCommands) isLost(ctx context.Context) (bool, error) {
+	results, err := s.conn.Exec(ctx, fmt.Sprintf(slotLostStatement, s.name)).ReadAll()
+	if err != nil {
+		return false, fmt.Errorf("realtimerepl: read the slot's state: %w", err)
+	}
+	return answers(results, slotLost), nil
+}
+
+// resume streams from the slot after from; errSlotGone when there is no slot to resume.
+func (s slotCommands) resume(ctx context.Context, publication string, from uint64) error {
+	refusal := s.start(ctx, publication, from)
+	switch sqlStateOf(refusal) {
+	case undefinedObject:
+		return errSlotGone
+	case wrongState:
+		lost, err := s.isLost(ctx)
+		if err != nil {
+			return err
+		}
+		if lost {
+			return errSlotGone
+		}
+	}
+	return refusal
 }
 
 func (s slotCommands) create(ctx context.Context) error {
@@ -115,7 +150,7 @@ func (s slotCommands) start(ctx context.Context, publication string, from uint64
 		case *pgproto3.CopyBothResponse:
 			return nil
 		case *pgproto3.ErrorResponse:
-			refusal = startError(pgconn.ErrorResponseToPgError(reply))
+			refusal = slotError("start streaming", pgconn.ErrorResponseToPgError(reply))
 		case *pgproto3.ReadyForQuery:
 			return refusal
 		}
@@ -124,13 +159,6 @@ func (s slotCommands) start(ctx context.Context, publication string, from uint64
 
 // lsnText writes an LSN as the replication commands take it, two hex halves (54.4).
 func lsnText(lsn uint64) string { return fmt.Sprintf("%X/%X", lsn>>32, uint32(lsn)) }
-
-func startError(err *pgconn.PgError) error {
-	if err.Code == undefinedObject {
-		return errSlotMissing
-	}
-	return slotError("start streaming", err)
-}
 
 // slotError names a slot another session reads as held, so the feed waits rather than
 // fights; any other failure is wrapped as it came.

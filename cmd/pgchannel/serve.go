@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -57,7 +58,7 @@ func serve(ctx context.Context, loaded config.Config, log *slog.Logger) error {
 		return err
 	}
 	server := &http.Server{
-		Addr: loaded.Listen, Handler: routes(protocol, hub),
+		Addr: loaded.Listen, Handler: routes(protocol, hub, feed),
 		ReadHeaderTimeout: headerTimeout, ReadTimeout: bodyTimeout,
 	}
 
@@ -89,15 +90,31 @@ func serve(ctx context.Context, loaded config.Config, log *slog.Logger) error {
 	return nil
 }
 
-func routes(protocol http.Handler, hub *realtime.Hub) http.Handler {
+// readiness is what GET /readyz answers.
+type readiness struct {
+	Ready    bool                     `json:"ready"`
+	Draining bool                     `json:"draining"`
+	Changes  realtime.ChangeFeedState `json:"changes"`
+}
+
+// readinessOf counts a feed held by another server as ready: in a rolling update the old
+// server lets go only once the new one is ready.
+func readinessOf(hub *realtime.Hub, feed *realtime.ChangeFeed) readiness {
+	draining, changes := hub.Draining(), feed.State()
+	isFeedReady := changes == realtime.FeedLive || changes == realtime.FeedHeld
+	return readiness{Ready: !draining && isFeedReady, Draining: draining, Changes: changes}
+}
+
+func routes(protocol http.Handler, hub *realtime.Hub, feed *realtime.ChangeFeed) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+healthPath, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	mux.HandleFunc("GET "+readyPath, func(w http.ResponseWriter, _ *http.Request) {
-		status := http.StatusOK
-		if hub.Draining() {
-			status = http.StatusServiceUnavailable
+		state := readinessOf(hub, feed)
+		w.Header().Set("Content-Type", "application/json")
+		if !state.Ready {
+			w.WriteHeader(http.StatusServiceUnavailable)
 		}
-		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(state)
 	})
 	mux.Handle("/", protocol)
 	return mux
