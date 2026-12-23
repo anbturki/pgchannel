@@ -20,8 +20,8 @@ type Settings struct {
 	MaxJoinsPerSecond          int64
 	MaxPresenceEventsPerSecond int64
 	MaxSenderMessagesPerSecond int64
-	// MaxPrivateJoinsPerSecond bounds the policy checks one socket's joins cause; those its
-	// new tokens cause are bounded by maxRegrantsPerSecond.
+	// MaxPrivateJoinsPerSecond bounds the policy checks one socket's joins cause and, counted
+	// apart, those its new tokens cause past one for each of MaxChannelsPerConnection.
 	MaxPrivateJoinsPerSecond int64
 
 	MaxBroadcastPayloadBytes int64

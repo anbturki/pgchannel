@@ -7,23 +7,28 @@ import (
 	"github.com/maypok86/otter/v2"
 )
 
-// rateBucket is a token bucket: it holds at most a second's worth of actions and refills at
-// perSecond, so at most perSecond actions pass each second, in a burst or spread out.
+// rateBucket is a token bucket: it holds at most burst actions and refills at perSecond.
 type rateBucket struct {
 	perSecond float64
+	burst     float64
 	tokens    float64
 	last      time.Time
 }
 
+// newRateBucket holds a second's worth of actions.
 func newRateBucket(perSecond int64, now time.Time) rateBucket {
-	return rateBucket{perSecond: float64(perSecond), tokens: float64(perSecond), last: now}
+	return newBurstBucket(perSecond, perSecond, now)
+}
+
+func newBurstBucket(perSecond, burst int64, now time.Time) rateBucket {
+	return rateBucket{perSecond: float64(perSecond), burst: float64(burst), tokens: float64(burst), last: now}
 }
 
 // take spends count actions at once, none when fewer are left.
 func (b *rateBucket) take(now time.Time, count int) bool {
 	elapsed := max(0, now.Sub(b.last).Seconds())
 	b.last = now
-	b.tokens = min(b.perSecond, b.tokens+elapsed*b.perSecond)
+	b.tokens = min(b.burst, b.tokens+elapsed*b.perSecond)
 	if b.tokens < float64(count) {
 		return false
 	}
@@ -37,6 +42,9 @@ type rateKind uint8
 const (
 	rateMessages rateKind = iota
 	rateJoins
+	// rateRegrants counts channels judged again under a new token, apart from joins, so
+	// refreshes cannot use up the joins of others.
+	rateRegrants
 	ratePresence
 )
 
@@ -71,6 +79,7 @@ func NewRates(settings Settings, now time.Time) (*Rates, error) {
 	perSecond := map[rateKind]int64{
 		rateMessages: settings.MaxMessagesPerSecond,
 		rateJoins:    settings.MaxJoinsPerSecond,
+		rateRegrants: settings.MaxJoinsPerSecond,
 		ratePresence: settings.MaxPresenceEventsPerSecond,
 	}
 	shared := map[sharedRate]*rateBucket{}
@@ -113,10 +122,6 @@ func (r *Rates) takeSender(caller Caller, count int, now time.Time) bool {
 	})
 	return taken
 }
-
-// maxRegrantsPerSecond bounds how often one socket's new tokens have its private channels
-// judged again: each time may cost a policy check per channel.
-const maxRegrantsPerSecond = 2
 
 // takeShared spends one action of kind from the server's rate.
 func (s *Session) takeShared(kind rateKind) bool {

@@ -213,6 +213,37 @@ test(
 );
 
 test(
+  "quick token refreshes run out for their own socket only",
+  async () => {
+    const codes: string[] = [];
+    const eve = clientOf("eve");
+    const channels = Array.from({ length: 40 }, (_, team) =>
+      eve
+        .channel(`team:${team}`, { config: { private: true } })
+        .subscribe((_state, error) => {
+          if (error && "code" in error) codes.push(error.code);
+        }),
+    );
+    await until("every team is joined", () =>
+      channels.every((channel) => channel.state() === "joined"),
+    );
+    const bob = clientOf("bob");
+    const team = bob.channel("team:1", { config: { private: true } });
+    team.subscribe();
+    await until("bob is joined", () => team.state() === "joined");
+    codes.length = 0;
+    for (let refresh = 0; refresh < 4; refresh++) {
+      eve.setAuth(tokenOf("eve")).catch(() => {});
+      await Bun.sleep(600);
+    }
+    expect(codes).toContain("realtime_too_many_joins");
+    await bob.setAuth();
+    expect(team.state()).toBe("joined");
+  },
+  TEST_MS,
+);
+
+test(
   "a wrong key, a forged token and a caller no policy names are refused",
   async () => {
     const wrongKey = createRealtimeClient({

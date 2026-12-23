@@ -81,18 +81,12 @@ func (s *Session) refreshToken(ctx context.Context, in Frame) {
 
 // regrant asks the policies again for each joined private channel as the socket's user now
 // is: a channel the new claims may still read takes its new grant, any other is closed
-// with its refusal. All of them spend one of the socket's regrants, so a socket may hold
-// more channels than it may join in a second, and each spends one of the server's joins; a
+// with its refusal. Each spends one of the socket's and one of the server's regrants; a
 // channel past them is closed realtime_too_many_joins, to be joined again, rather than left
 // on its old claims.
 func (s *Session) regrant(ctx context.Context) {
-	topics := s.privateTopics()
-	if len(topics) == 0 {
-		return
-	}
-	mayJudge := s.takeRegrant()
-	for _, topic := range topics {
-		if !mayJudge || !s.takeShared(rateJoins) {
+	for _, topic := range s.privateTopics() {
+		if !s.takeRegrant() || !s.takeShared(rateRegrants) {
 			s.applyGrant(topic, Grant{}, codeTooManyJoins)
 			continue
 		}

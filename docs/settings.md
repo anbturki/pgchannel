@@ -34,6 +34,13 @@ Set the secret or the JWKS URL. With neither, every token is refused.
 
 The whole-server rates are counted twice, once for secret keys and once for everyone else, so an app cannot use up your server's share. HTTP sends with no user token count as one sender.
 
+A new token has every private channel of its socket checked again. Each check counts, apart from joins:
+
+- For the socket: `PGCHANNEL_MAX_CHANNELS_PER_CONNECTION` checks at once, enough for one refresh of a full socket, refilled at `PGCHANNEL_MAX_SENDER_PRIVATE_JOINS_PER_SECOND`. With the defaults, a socket with 100 private channels may bring a new token every 10 seconds.
+- For the whole server: `PGCHANNEL_MAX_JOINS_PER_SECOND` checks a second, on top of as many joins and shared by all users' refreshes. Keep it above `PGCHANNEL_MAX_CHANNELS_PER_CONNECTION`.
+
+A channel past either limit is closed with `realtime_too_many_joins`, and the client joins it again. The same token sent again costs none of this.
+
 | Variable | Default | Bounds | What it is |
 |---|---|---|---|
 | `PGCHANNEL_DATABASE_POOL_SIZE` | 10 | 2 to 500 | Database sessions the policy and row checks share |

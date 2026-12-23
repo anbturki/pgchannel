@@ -52,7 +52,9 @@ type Session struct {
 	expiry     *time.Timer
 	sends      rateBucket
 	joins      rateBucket
-	regrants   rateBucket
+	// regrants counts channels judged again under a new token: every channel the socket may
+	// hold at once, then as many a second as it may join.
+	regrants rateBucket
 	// presenceCalls is the socket's presence call window across its channels.
 	presenceCalls callWindow
 	out           chan Frame
@@ -69,7 +71,7 @@ func NewSession(deps SessionDeps) *Session {
 		channels: map[string]*channel{},
 		sends:    newRateBucket(deps.Settings.senderRate(deps.Server), deps.Now()),
 		joins:    newRateBucket(deps.Settings.MaxPrivateJoinsPerSecond, deps.Now()),
-		regrants: newRateBucket(maxRegrantsPerSecond, deps.Now()),
+		regrants: newBurstBucket(deps.Settings.MaxPrivateJoinsPerSecond, deps.Settings.MaxChannelsPerConnection, deps.Now()),
 		out:      make(chan Frame, deps.Settings.SendQueueFrames),
 		closing:  make(chan struct{}),
 	}
