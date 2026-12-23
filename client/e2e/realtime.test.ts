@@ -1,0 +1,200 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { createHmac } from "node:crypto";
+import {
+  createRealtimeClient,
+  type PostgresChange,
+  type RealtimeChannel,
+  type RealtimeClient,
+} from "../src/index.js";
+import { type Stack, startStack } from "./stack.js";
+
+const START_MS = 300_000;
+const TEST_MS = 90_000;
+const WAIT_MS = 20_000;
+const HOUR_SECONDS = 3600;
+
+const SCHEMA = `
+create table public.notes (id int primary key, owner text not null, body text not null);
+alter table public.notes enable row level security;
+grant select on public.notes to authenticated;
+create policy own_notes on public.notes for select to authenticated
+  using (owner = current_setting('request.jwt.claims', true)::jsonb ->> 'sub');
+alter publication rowwire add table public.notes;
+create policy room_receive on realtime.messages for select to authenticated using (realtime.topic() = 'room:1');
+create policy room_send on realtime.messages for insert to authenticated with check (realtime.topic() = 'room:1');
+`;
+
+let stack: Stack;
+const clients: RealtimeClient[] = [];
+
+beforeAll(async () => {
+  stack = await startStack();
+  await stack.sql(SCHEMA);
+}, START_MS);
+
+afterAll(async () => {
+  await Promise.all(clients.map((client) => client.disconnect()));
+  await stack?.stop();
+}, START_MS);
+
+function tokenOf(subject: string): string {
+  const encode = (value: object) =>
+    Buffer.from(JSON.stringify(value)).toString("base64url");
+  const exp = Math.floor(Date.now() / 1000) + HOUR_SECONDS;
+  const signed = `${encode({ alg: "HS256", typ: "JWT" })}.${encode({ sub: subject, exp })}`;
+  const signature = createHmac("sha256", stack.jwtSecret).update(signed);
+  return `${signed}.${signature.digest("base64url")}`;
+}
+
+function clientOf(subject: string | null): RealtimeClient {
+  const client = createRealtimeClient({
+    url: stack.url,
+    apiKey: stack.publishableKey,
+    accessToken: async () => (subject === null ? null : tokenOf(subject)),
+  });
+  clients.push(client);
+  return client;
+}
+
+async function until(what: string, isDone: () => boolean): Promise<void> {
+  const deadline = Date.now() + WAIT_MS;
+  while (!isDone()) {
+    if (Date.now() > deadline) throw new Error(`timed out: ${what}`);
+    await Bun.sleep(20);
+  }
+}
+
+interface Member {
+  readonly channel: RealtimeChannel;
+  readonly broadcasts: unknown[];
+  readonly changes: PostgresChange[];
+  readonly notices: string[];
+}
+
+async function join(subject: string): Promise<Member> {
+  const channel = clientOf(subject).channel("room:1", {
+    config: {
+      private: true,
+      broadcast: { ack: true },
+      presence: { key: subject },
+    },
+  });
+  const member: Member = { channel, broadcasts: [], changes: [], notices: [] };
+  channel
+    .on("broadcast", { event: "say" }, ({ payload }) =>
+      member.broadcasts.push(payload),
+    )
+    .on("presence", { event: "sync" }, () => {})
+    .on(
+      "postgres_changes",
+      { event: "*", schema: "public", table: "notes" },
+      (change) => member.changes.push(change),
+    )
+    .on("system", {}, ({ status }) => member.notices.push(status))
+    .subscribe();
+  await until(`${subject} joined`, () => channel.state() === "joined");
+  await until(`${subject} hears changes`, () => member.notices.includes("ok"));
+  return member;
+}
+
+test(
+  "two users join a private channel and get broadcasts, presence and only the row changes they may read",
+  async () => {
+    const [ana, sam] = await Promise.all([join("ana"), join("sam")]);
+
+    await ana.channel.send({
+      type: "broadcast",
+      event: "say",
+      payload: { text: "hi" },
+    });
+    await until("sam hears ana", () => sam.broadcasts.length === 1);
+    expect(sam.broadcasts).toEqual([{ text: "hi" }]);
+    expect(ana.broadcasts).toEqual([]);
+
+    await ana.channel.track({ mood: "busy" });
+    await until("sam sees ana", () => "ana" in sam.channel.presenceState());
+    expect(sam.channel.presenceState().ana?.[0]?.mood).toBe("busy");
+    await ana.channel.untrack();
+    await until("ana left", () => !("ana" in sam.channel.presenceState()));
+
+    await stack.sql(`
+      insert into public.notes values (1, 'ana', 'hers');
+      insert into public.notes values (2, 'sam', 'his');
+    `);
+    await until("both get a change", () =>
+      [ana, sam].every((member) => member.changes.length > 0),
+    );
+    expect(ana.changes.map((change) => change.new)).toEqual([
+      { id: 1, owner: "ana", body: "hers" },
+    ]);
+    expect(sam.changes.map((change) => change.new)).toEqual([
+      { id: 2, owner: "sam", body: "his" },
+    ]);
+
+    await stack.sql(
+      `select realtime.send('{"from":"sql"}', 'say', 'room:1', true)`,
+    );
+    const server = createRealtimeClient({
+      url: stack.url,
+      apiKey: stack.secretKey,
+    });
+    await until("sql reached sam", () => sam.broadcasts.length === 2);
+    await server
+      .channel("room:1", { config: { private: true } })
+      .httpSend("say", { from: "http" });
+    await until("http reached sam", () => sam.broadcasts.length === 3);
+    expect(sam.broadcasts.slice(1)).toEqual([
+      { from: "sql" },
+      { from: "http" },
+    ]);
+  },
+  TEST_MS,
+);
+
+test(
+  "a wrong key, a forged token and a caller no policy names are refused",
+  async () => {
+    const wrongKey = createRealtimeClient({
+      url: stack.url,
+      apiKey: "publishable_not-one-of-this-servers-keys",
+    });
+    const refused = wrongKey.channel("room:1").httpSend("say", {});
+    await expect(refused).rejects.toMatchObject({ code: "api_key_invalid" });
+
+    const refusalOf = async (client: RealtimeClient) => {
+      let code = "";
+      const channel = client.channel("room:1", { config: { private: true } });
+      channel.subscribe((_state, error) => {
+        if (error && "code" in error) code = error.code;
+      });
+      await until("the join is refused", () => code !== "");
+      return code;
+    };
+    expect(await refusalOf(clientOf(null))).toBe(
+      "realtime_channel_access_denied",
+    );
+    const forger = createRealtimeClient({
+      url: stack.url,
+      apiKey: stack.publishableKey,
+      accessToken: async () => `${tokenOf("ana").slice(0, -4)}AAAA`,
+    });
+    clients.push(forger);
+    expect(await refusalOf(forger)).toBe("user_token_invalid");
+  },
+  TEST_MS,
+);
+
+test(
+  "after the server restarts the client joins again and changes arrive",
+  async () => {
+    const ana = await join("ana");
+    await stack.restart();
+    await until("ana is back", () => ana.notices.length >= 2);
+    await until("joined", () => ana.channel.state() === "joined");
+    await stack.sql("insert into public.notes values (3, 'ana', 'later')");
+    await until("the change arrives", () =>
+      ana.changes.some((change) => change.new.id === 3),
+    );
+  },
+  TEST_MS,
+);

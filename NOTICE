@@ -1,0 +1,14 @@
+rowwire
+
+This product follows designs from these projects:
+
+- supabase/realtime (https://github.com/supabase/realtime), Apache License 2.0:
+  the split of a row change filter, the per-row access check of a change and the
+  probe that checks a private channel against its policies.
+- Phoenix (https://github.com/phoenixframework/phoenix), MIT License,
+  Copyright (c) 2014 Chris McCord: the shape and event names of the protocol's frames.
+- supabase-js (https://github.com/supabase/supabase-js), MIT License,
+  Copyright (c) 2020 Supabase: the shape of the client's channel interface and its
+  reconnect intervals.
+
+The licences of the Go modules built into the server are in THIRD_PARTY_LICENSES.

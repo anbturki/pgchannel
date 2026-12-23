@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["bun"],
+    "typeRoots": ["./node_modules/@types"],
+    "rootDir": "..",
+    "noEmit": true
+  },
+  "include": ["src", "e2e", "../examples"]
+}

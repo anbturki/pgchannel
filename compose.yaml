@@ -1,0 +1,70 @@
+# A local stack: Postgres, its one-time setup and the server. `keys` prints the .env it needs.
+name: rowwire
+
+x-server: &server
+  image: rowwire:local
+  build: .
+  environment: &urls
+    ROWWIRE_DATABASE_URL: postgres://rowwire_login:${ROWWIRE_LOGIN_PASSWORD:?run the keys command first}@postgres:5432/app?sslmode=disable
+    ROWWIRE_REPLICATION_URL: postgres://rowwire_feed:${ROWWIRE_FEED_PASSWORD:?run the keys command first}@postgres:5432/app?sslmode=disable
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    command: ["postgres", "-c", "wal_level=logical", "-c", "max_slot_wal_keep_size=1GB"]
+    environment:
+      POSTGRES_DB: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run the keys command first}
+    volumes:
+      - data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "app"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  setup:
+    <<: *server
+    command: ["setup"]
+    environment:
+      <<: *urls
+      ROWWIRE_ADMIN_URL: postgres://postgres:${POSTGRES_PASSWORD}@postgres:5432/app?sslmode=disable
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  rowwire:
+    <<: *server
+    environment:
+      <<: *urls
+      ROWWIRE_PUBLISHABLE_KEYS: ${ROWWIRE_PUBLISHABLE_KEYS:?run the keys command first}
+      ROWWIRE_SECRET_KEYS: ${ROWWIRE_SECRET_KEYS:?run the keys command first}
+      ROWWIRE_JWT_SECRET: ${ROWWIRE_JWT_SECRET:?run the keys command first}
+      ROWWIRE_ALLOWED_ORIGINS: ${ROWWIRE_ALLOWED_ORIGINS:-}
+    ports:
+      - "127.0.0.1:${ROWWIRE_PORT:-3941}:8080"
+    restart: unless-stopped
+    stop_grace_period: 30s
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+
+  demo:
+    image: oven/bun:1.3-alpine
+    profiles: ["demo"]
+    init: true
+    command: ["bun", "/app/examples/demo.mts"]
+    environment:
+      ROWWIRE_URL: http://rowwire:8080
+      ROWWIRE_KEY: ${ROWWIRE_PUBLISHABLE_KEYS}
+    volumes:
+      - ./client:/app/client:ro
+      - ./examples:/app/examples:ro
+    depends_on:
+      rowwire:
+        condition: service_healthy
+
+volumes:
+  data:
