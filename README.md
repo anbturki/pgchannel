@@ -59,7 +59,7 @@ docker compose --profile demo down -v
 
 ## Client
 
-The client is in [`client/`](client), and is not on npm yet. It has no dependencies and runs in browsers, Node.js 22 or later, Bun and Deno.
+Install the client with `npm install rowwire@next`. It has no dependencies and runs in browsers, Node.js 22 or later, Bun and Deno.
 
 ```ts
 import { createRealtimeClient } from "rowwire";
@@ -90,6 +90,8 @@ await room.track({ name: "Ana" });
 ```
 
 ## Your own database
+
+The server is the image `ghcr.io/anbturki/rowwire:next`, for amd64 and arm64.
 
 Postgres 16 or later with `wal_level = logical`. Set `max_slot_wal_keep_size` too, so a server that crashed and stayed down cannot fill the disk; `setup` warns when it is not set.
 

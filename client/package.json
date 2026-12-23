@@ -15,17 +15,24 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "NOTICE"
   ],
   "scripts": {
     "typecheck": "tsc -p tsconfig.check.json",
     "build": "tsc",
-    "test": "bun test e2e"
+    "test": "bun test e2e",
+    "version:bump": "npm version --no-git-tag-version --no-workspaces-update --preid alpha",
+    "prepack": "bun run build"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/anbturki/rowwire.git",
     "directory": "client"
   },
-  "homepage": "https://github.com/anbturki/rowwire"
+  "homepage": "https://github.com/anbturki/rowwire",
+  "version": "0.1.0-alpha.1",
+  "engines": {
+    "node": ">=22"
+  }
 }

@@ -1,6 +1,10 @@
 # rowwire client
 
-TypeScript client for a rowwire server: channels, broadcast, presence and Postgres changes. No dependencies; browsers, Node.js 22 or later, Bun and Deno.
+TypeScript client for a [rowwire](https://github.com/anbturki/rowwire) server: channels, broadcast, presence and Postgres changes. No dependencies; browsers, Node.js 22 or later, Bun and Deno.
+
+```sh
+npm install rowwire@next
+```
 
 ```ts
 import { createRealtimeClient } from "rowwire";
@@ -12,4 +16,6 @@ client
   .subscribe();
 ```
 
-It reconnects and joins its channels again on its own. The server's README holds the full guide.
+It reconnects and joins its channels again on its own. The [server's README](https://github.com/anbturki/rowwire#readme) holds the full guide.
+
+Alpha: anything may change between versions.
