@@ -26,6 +26,9 @@ const (
 	scramIterations = 4096
 	scramSaltBytes  = 16
 	unlimitedWAL    = "-1"
+	// The owner of the database chooses its default search_path, so an admin's session that
+	// kept it would run operators and functions the owner planted.
+	pinnedSearchPath = "pg_catalog, pg_temp"
 )
 
 var (
@@ -48,6 +51,8 @@ func Run(ctx context.Context, admin, login, feed *pgx.ConnConfig) (warnings []st
 	if err != nil {
 		return nil, err
 	}
+	admin = admin.Copy()
+	admin.RuntimeParams["search_path"] = pinnedSearchPath
 	conn, err := pgx.ConnectConfig(ctx, admin)
 	if err != nil {
 		return nil, fmt.Errorf("connect as the admin: %w", err)

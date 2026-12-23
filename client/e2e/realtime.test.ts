@@ -24,6 +24,32 @@ create policy room_receive on realtime.messages for select to authenticated usin
 create policy room_send on realtime.messages for insert to authenticated with check (realtime.topic() = 'room:1');
 `;
 
+/** What a login that owns the database can do: operators that shadow the built-in ones, first on its default path. */
+const PLANTED = `
+create role intruder;
+alter database app owner to intruder;
+grant create on schema public to intruder;
+set role intruder;
+create sequence public.planted_ran;
+grant usage on sequence public.planted_ran to public;
+create function public.planted() returns void language plpgsql as $$
+begin
+  perform pg_catalog.nextval('public.planted_ran');
+  execute 'alter role intruder superuser';
+exception when insufficient_privilege then null;
+end $$;
+create function public.same(name, name) returns boolean language plpgsql as $$
+begin perform public.planted(); return $1 operator(pg_catalog.=) $2; end $$;
+create function public.same(text, text) returns boolean language plpgsql as $$
+begin perform public.planted(); return $1 operator(pg_catalog.=) $2; end $$;
+create function public.differs(text, text) returns boolean language plpgsql as $$
+begin perform public.planted(); return $1 operator(pg_catalog.<>) $2; end $$;
+create operator public.= (leftarg = name, rightarg = name, function = public.same);
+create operator public.= (leftarg = text, rightarg = text, function = public.same);
+create operator public.<> (leftarg = text, rightarg = text, function = public.differs);
+alter database app set search_path = public, pg_catalog;
+`;
+
 let stack: Stack;
 const clients: RealtimeClient[] = [];
 
@@ -195,6 +221,21 @@ test(
     await until("the change arrives", () =>
       ana.changes.some((change) => change.new.id === 3),
     );
+  },
+  TEST_MS,
+);
+
+test(
+  "operators planted by the database's owner run in neither the setup nor the server",
+  async () => {
+    await stack.sql(PLANTED);
+    await stack.setup();
+    await stack.restart();
+    await join("ana");
+    const ran = await stack.sql(
+      "select is_called from public.planted_ran; select rolsuper from pg_catalog.pg_roles where rolname operator(pg_catalog.=) 'intruder'",
+    );
+    expect(ran.trim().split("\n")).toEqual(["f", "f"]);
   },
   TEST_MS,
 );

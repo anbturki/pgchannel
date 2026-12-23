@@ -11,3 +11,8 @@ Before you put the server on the internet:
 - leave `PGCHANNEL_ALLOW_PUBLIC_CHANNELS` off unless every channel may be open
 - name your origins in `PGCHANNEL_ALLOWED_ORIGINS`, not `*`
 - keep the secret key and the replication login on servers only: that login can read every change of the whole Postgres server
+
+Who can do what in the database:
+
+- The owner of the database, or of a table with policies, can run code as the login that checks policies. That login is not a superuser and has no `REPLICATION`.
+- Up to `0.1.0-alpha.1`, the owner of the database could also become a superuser when `pgchannel setup` ran. Upgrade, and check who is one: `select rolname from pg_roles where rolsuper`.

@@ -30,6 +30,8 @@ export interface Stack {
   readonly secretKey: string;
   readonly jwtSecret: string;
   sql(statements: string): Promise<string>;
+  /** Runs the database setup again. */
+  setup(): Promise<void>;
   /** Restarts the server alone; settles once it is healthy again. */
   restart(): Promise<void>;
   stop(): Promise<void>;
@@ -77,6 +79,9 @@ export async function startStack(): Promise<Stack> {
     jwtSecret: valueOf("PGCHANNEL_JWT_SECRET"),
     sql: (statements) =>
       run([...compose, "exec", "-T", "postgres", ...psql, "app"], statements),
+    setup: async () => {
+      await run([...compose, "run", "--rm", "setup"]);
+    },
     restart: async () => {
       await run([...compose, "restart", "pgchannel"]);
       await run([...compose, "up", "-d", "--wait", "pgchannel"]);

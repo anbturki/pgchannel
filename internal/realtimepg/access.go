@@ -21,7 +21,7 @@ const (
 select $1, extension from pg_catalog.unnest($2::pg_catalog.text[]) as extension returning id::pg_catalog.text, extension`
 	setCaller = `select pg_catalog.set_config('role', $1, true), pg_catalog.set_config('request.jwt.claims', $2, true),
 pg_catalog.set_config('request.jwt.claim.role', $1, true), pg_catalog.set_config('realtime.topic', $3, true)`
-	readProbes = `select extension from realtime.messages where id::pg_catalog.text = any($1::pg_catalog.text[])`
+	readProbes = `select extension from realtime.messages where id::pg_catalog.text operator(pg_catalog.=) any($1::pg_catalog.text[])`
 	writeProbe = `insert into realtime.messages (topic, extension) values ($1, $2)`
 	savepoint  = `savepoint realtime_write_probe`
 	rollbackTo = `rollback to savepoint realtime_write_probe`
