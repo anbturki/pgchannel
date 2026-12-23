@@ -31,7 +31,7 @@
     "directory": "client"
   },
   "homepage": "https://github.com/anbturki/pgchannel",
-  "version": "0.1.0-alpha.2",
+  "version": "0.1.0-alpha.3",
   "engines": {
     "node": ">=22"
   }
